@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MONO — Account &amp; Chat</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body data-auth-state="loading">
+    <div class="page-shell">
+      <header class="site-header">
+        <div class="container header-inner">
+          <a href="/" class="brand" aria-label="MONO Home">
+            <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <rect width="32" height="32" rx="8" fill="#0A0A0A" />
+              <rect x="8" y="8" width="7" height="16" rx="1.5" fill="#FFFFFF" />
+              <rect x="17" y="8" width="7" height="7" rx="1.5" fill="#FFFFFF" />
+              <rect x="17" y="17" width="7" height="7" rx="1.5" fill="#737373" />
+            </svg>
+            <span class="brand-name">MONO</span>
+            <span class="brand-tag" id="brand-tag">WEB APP</span>
+          </a>
+
+          <nav class="header-actions" aria-label="Account navigation">
+            <div class="guest-nav" id="guest-nav">
+              <button type="button" class="btn btn-ghost btn-sm" id="nav-login-btn">
+                Log in
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" id="nav-register-btn">
+                Create account
+              </button>
+            </div>
+
+            <div class="user-nav" id="user-nav" hidden>
+              <span class="user-pill" id="header-user-name"></span>
+              <button
+                type="button"
+                class="btn btn-sm profile-btn"
+                id="header-profile-btn"
+                aria-label="Profile settings"
+                hidden
+              >
+                <svg class="profile-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <circle cx="10" cy="6.5" r="3.2" stroke="currentColor" stroke-width="1.6" />
+                  <path
+                    d="M4 16.2C4.9 13.4 7.2 12 10 12C12.8 12 15.1 13.4 16 16.2"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                  />
+                </svg>
+                <span id="header-user-handle"></span>
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" id="header-logout-btn">
+                Sign out
+              </button>
+            </div>
+          </nav>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <div class="container">
+          <!-- Loading placeholder while checking active session -->
+          <section class="loading-view" id="loading-view" aria-live="polite">
+            <div class="spinner" aria-hidden="true"></div>
+            <span class="loading-label">Checking session…</span>
+          </section>
+
+          <!-- Landing page + Account creation / Direct login -->
+          <section class="landing-grid" id="landing-view" hidden>
+            <div class="hero-column">
+              <div class="eyebrow">
+                <span class="eyebrow-dot" aria-hidden="true"></span>
+                <span>ACCOUNT PORTAL</span>
+              </div>
+
+              <h1 class="hero-title">
+                Minimalist access.<br />
+                Direct monochrome chat.
+              </h1>
+
+              <p class="hero-subtitle">
+                Create your personal account in seconds to get started, or log in directly if you
+                already have one.
+              </p>
+
+              <ol class="feature-list">
+                <li class="feature-item">
+                  <span class="feature-index">01</span>
+                  <div class="feature-copy">
+                    <h2>Quick account creation</h2>
+                    <p>Register with your first name, last name, email ID, and password.</p>
+                  </div>
+                </li>
+                <li class="feature-item">
+                  <span class="feature-index">02</span>
+                  <div class="feature-copy">
+                    <h2>Claim a unique @username</h2>
+                    <p>Set your personal handle right after login so friends can find you.</p>
+                  </div>
+                </li>
+                <li class="feature-item">
+                  <span class="feature-index">03</span>
+                  <div class="feature-copy">
+                    <h2>Request-approved messaging</h2>
+                    <p>Send chat requests by username and message once accepted.</p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+
+            <div class="auth-column">
+              <div class="auth-card">
+                <div class="segmented-tabs" role="tablist" aria-label="Authentication mode">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-register"
+                    class="tab-btn is-active"
+                    aria-selected="true"
+                    aria-controls="panel-register"
+                  >
+                    Create account
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-login"
+                    class="tab-btn"
+                    aria-selected="false"
+                    aria-controls="panel-login"
+                  >
+                    Log in
+                  </button>
+                </div>
+
+                <!-- New User Registration Panel -->
+                <div
+                  id="panel-register"
+                  role="tabpanel"
+                  aria-labelledby="tab-register"
+                  class="auth-panel"
+                >
+                  <div class="panel-header">
+                    <h2 class="panel-title">Create your account</h2>
+                    <p class="panel-subtitle">New here? Enter your details below to register.</p>
+                  </div>
+
+                  <div
+                    id="register-alert"
+                    class="alert-banner"
+                    role="alert"
+                    aria-live="polite"
+                    hidden
+                  ></div>
+
+                  <form id="register-form" class="auth-form" novalidate>
+                    <div class="field-row">
+                      <div class="field">
+                        <label for="reg-first-name" class="field-label">First name</label>
+                        <input
+                          id="reg-first-name"
+                          name="firstName"
+                          type="text"
+                          class="field-input"
+                          placeholder="Alex"
+                          autocomplete="given-name"
+                          maxlength="80"
+                          required
+                        />
+                        <span class="field-error" id="err-reg-first-name" aria-live="polite"></span>
+                      </div>
+
+                      <div class="field">
+                        <label for="reg-last-name" class="field-label">Last name</label>
+                        <input
+                          id="reg-last-name"
+                          name="lastName"
+                          type="text"
+                          class="field-input"
+                          placeholder="Mercer"
+                          autocomplete="family-name"
+                          maxlength="80"
+                          required
+                        />
+                        <span class="field-error" id="err-reg-last-name" aria-live="polite"></span>
+                      </div>
+                    </div>
+
+                    <div class="field">
+                      <label for="reg-email" class="field-label">Email ID</label>
+                      <input
+                        id="reg-email"
+                        name="email"
+                        type="email"
+                        class="field-input"
+                        placeholder="alex@example.com"
+                        autocomplete="email"
+                        maxlength="254"
+                        required
+                      />
+                      <span class="field-error" id="err-reg-email" aria-live="polite"></span>
+                    </div>
+
+                    <div class="field">
+                      <label for="reg-password" class="field-label">Password</label>
+                      <div class="password-wrap">
+                        <input
+                          id="reg-password"
+                          name="password"
+                          type="password"
+                          class="field-input has-toggle"
+                          placeholder="At least 8 characters"
+                          autocomplete="new-password"
+                          minlength="8"
+                          maxlength="128"
+                          required
+                        />
+                        <button
+                          type="button"
+                          class="password-toggle"
+                          data-toggle-for="reg-password"
+                          aria-label="Show password"
+                          aria-pressed="false"
+                        >
+                          <svg class="icon-eye" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                            <path
+                              d="M2.5 10C4.2 6.7 6.9 5 10 5C13.1 5 15.8 6.7 17.5 10C15.8 13.3 13.1 15 10 15C6.9 15 4.2 13.3 2.5 10Z"
+                              stroke="currentColor"
+                              stroke-width="1.5"
+                              stroke-linejoin="round"
+                            />
+                            <circle
+                              cx="10"
+                              cy="10"
+                              r="2.5"
+                              stroke="currentColor"
+                              stroke-width="1.5"
+                            />
+                          </svg>
+                        </button>
+                      </div>
+                      <div class="strength-row" aria-hidden="true">
+                        <div class="strength-bars" id="strength-bars" data-level="0">
+                          <span></span>
+                          <span></span>
+                          <span></span>
+                          <span></span>
+                        </div>
+                        <span class="strength-label" id="strength-label">Min 8 characters</span>
+                      </div>
+                      <span class="field-error" id="err-reg-password" aria-live="polite"></span>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-full" id="register-submit">
+                      Create account
+                    </button>
+                  </form>
+
+                  <p class="panel-footer">
+                    Already have an account?
+                    <button type="button" class="inline-link" id="switch-to-login">
+                      Log in directly
+                    </button>
+                  </p>
+                </div>
+
+                <!-- Existing User Direct Login Panel -->
+                <div
+                  id="panel-login"
+                  role="tabpanel"
+                  aria-labelledby="tab-login"
+                  class="auth-panel"
+                  hidden
+                >
+                  <div class="panel-header">
+                    <h2 class="panel-title">Welcome back</h2>
+                    <p class="panel-subtitle">Log in directly with your registered email ID.</p>
+                  </div>
+
+                  <div
+                    id="login-alert"
+                    class="alert-banner"
+                    role="alert"
+                    aria-live="polite"
+                    hidden
+                  ></div>
+
+                  <form id="login-form" class="auth-form" novalidate>
+                    <div class="field">
+                      <label for="login-email" class="field-label">Email ID</label>
+                      <input
+                        id="login-email"
+                        name="email"
+                        type="email"
+                        class="field-input"
+                        placeholder="alex@example.com"
+                        autocomplete="email"
+                        maxlength="254"
+                        required
+                      />
+                      <span class="field-error" id="err-login-email" aria-live="polite"></span>
+                    </div>
+
+                    <div class="field">
+                      <label for="login-password" class="field-label">Password</label>
+                      <div class="password-wrap">
+                        <input
+                          id="login-password"
+                          name="password"
+                          type="password"
+                          class="field-input has-toggle"
+                          placeholder="Enter your password"
+                          autocomplete="current-password"
+                          maxlength="128"
+                          required
+                        />
+                        <button
+                          type="button"
+                          class="password-toggle"
+                          data-toggle-for="login-password"
+                          aria-label="Show password"
+                          aria-pressed="false"
+                        >
+                          <svg class="icon-eye" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                            <path
+                              d="M2.5 10C4.2 6.7 6.9 5 10 5C13.1 5 15.8 6.7 17.5 10C15.8 13.3 13.1 15 10 15C6.9 15 4.2 13.3 2.5 10Z"
+                              stroke="currentColor"
+                              stroke-width="1.5"
+                              stroke-linejoin="round"
+                            />
+                            <circle
+                              cx="10"
+                              cy="10"
+                              r="2.5"
+                              stroke="currentColor"
+                              stroke-width="1.5"
+                            />
+                          </svg>
+                        </button>
+                      </div>
+                      <span class="field-error" id="err-login-password" aria-live="polite"></span>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-full" id="login-submit">
+                      Log in
+                    </button>
+                  </form>
+
+                  <p class="panel-footer">
+                    New user?
+                    <button type="button" class="inline-link" id="switch-to-register">
+                      Create an account
+                    </button>
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Authenticated Step 1: Greeting + Set Unique Username -->
+          <section class="welcome-section" id="welcome-view" hidden aria-live="polite">
+            <div class="welcome-card">
+              <div class="status-badge">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span>AUTHENTICATED</span>
+              </div>
+
+              <h1 class="welcome-greeting" id="welcome-greeting">Hi,</h1>
+              <p class="welcome-subtitle" id="welcome-subtitle">
+                Choose your unique username to search friends and start chatting.
+              </p>
+
+              <dl class="account-meta">
+                <div class="meta-cell">
+                  <dt>FULL NAME</dt>
+                  <dd id="meta-full-name">—</dd>
+                </div>
+                <div class="meta-cell">
+                  <dt>EMAIL ID</dt>
+                  <dd id="meta-email">—</dd>
+                </div>
+                <div class="meta-cell">
+                  <dt>MEMBER SINCE</dt>
+                  <dd id="meta-created-at">—</dd>
+                </div>
+              </dl>
+
+              <div class="username-setup-box">
+                <div class="setup-header">
+                  <span class="placeholder-tag">STEP 1 OF 1 · UNIQUE HANDLE</span>
+                  <h2 class="setup-title">Set your username</h2>
+                </div>
+
+                <div
+                  id="username-alert"
+                  class="alert-banner"
+                  role="alert"
+                  aria-live="polite"
+                  hidden
+                ></div>
+
+                <form id="username-form" class="username-form" novalidate>
+                  <div class="field">
+                    <label for="setup-username" class="field-label">Username</label>
+                    <div class="handle-input-wrap">
+                      <span class="handle-prefix" aria-hidden="true">@</span>
+                      <input
+                        id="setup-username"
+                        name="username"
+                        type="text"
+                        class="field-input handle-input"
+                        placeholder="alex_mercer"
+                        autocomplete="username"
+                        minlength="3"
+                        maxlength="24"
+                        required
+                      />
+                    </div>
+                    <span class="field-hint">
+                      3–24 characters using lowercase letters, numbers, or underscores.
+                    </span>
+                    <span class="field-error" id="err-setup-username" aria-live="polite"></span>
+                  </div>
+
+                  <div class="setup-actions">
+                    <button type="button" class="btn btn-outline" id="logout-button">
+                      Sign out
+                    </button>
+                    <button type="submit" class="btn btn-primary" id="username-submit">
+                      Save username
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </section>
+
+          <!-- Authenticated Step 2: Friend Search, Requests & Chat Workspace -->
+          <section class="workspace-section" id="workspace-view" hidden>
+            <div class="workspace-shell" id="workspace-shell">
+              <!-- Sidebar -->
+              <aside class="workspace-sidebar" aria-label="Friends and requests">
+                <div class="sidebar-top">
+                  <div class="sidebar-greeting-row">
+                    <div>
+                      <p class="sidebar-greeting" id="workspace-greeting">Hi,</p>
+                      <p class="sidebar-handle" id="workspace-handle">@</p>
+                    </div>
+                    <span class="status-dot-label">
+                      <span class="status-dot" aria-hidden="true"></span>
+                      Online
+                    </span>
+                  </div>
+
+                  <div class="search-box">
+                    <svg class="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.5" />
+                      <path
+                        d="M13.5 13.5L17 17"
+                        stroke="currentColor"
+                        stroke-width="1.5"
+                        stroke-linecap="round"
+                      />
+                    </svg>
+                    <input
+                      id="friend-search-input"
+                      type="search"
+                      class="search-input"
+                      placeholder="Search friends by @username…"
+                      aria-label="Search friends by username"
+                      autocomplete="off"
+                    />
+                    <button
+                      type="button"
+                      id="friend-search-clear"
+                      class="search-clear"
+                      aria-label="Clear search"
+                      hidden
+                    >
+                      ×
+                    </button>
+                  </div>
+
+                  <div id="workspace-feedback" class="workspace-feedback" role="status" hidden></div>
+
+                  <div id="search-results-box" class="search-results-box" hidden>
+                    <div class="section-caption">SEARCH RESULTS</div>
+                    <div id="search-results-list" class="search-results-list"></div>
+                  </div>
+                </div>
+
+                <div class="sidebar-tabs" role="tablist" aria-label="Workspace lists">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-friends"
+                    class="sidebar-tab is-active"
+                    aria-selected="true"
+                  >
+                    <span>Friends</span>
+                    <span class="count-pill" id="friends-count">0</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-requests"
+                    class="sidebar-tab"
+                    aria-selected="false"
+                  >
+                    <span>Requests</span>
+                    <span class="count-pill count-pill-emphasis" id="requests-badge" hidden>0</span>
+                  </button>
+                </div>
+
+                <div class="sidebar-body">
+                  <div id="panel-friends" role="tabpanel" aria-labelledby="tab-friends">
+                    <div id="friends-list" class="friends-list"></div>
+                    <div id="friends-empty" class="sidebar-empty">
+                      <p class="empty-title">No friends connected yet</p>
+                      <p class="empty-copy">
+                        Search by @username above and send a chat request to start messaging.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div id="panel-requests" role="tabpanel" aria-labelledby="tab-requests" hidden>
+                    <div class="request-group">
+                      <div class="section-caption">INCOMING REQUESTS</div>
+                      <div id="incoming-requests-list" class="requests-list"></div>
+                      <p id="incoming-empty" class="empty-line">No incoming chat requests.</p>
+                    </div>
+
+                    <div class="request-group">
+                      <div class="section-caption">SENT REQUESTS</div>
+                      <div id="outgoing-requests-list" class="requests-list"></div>
+                      <p id="outgoing-empty" class="empty-line">No outgoing pending requests.</p>
+                    </div>
+                  </div>
+                </div>
+              </aside>
+
+              <!-- Chat Pane -->
+              <section class="chat-pane" aria-label="Chat conversation">
+                <div id="chat-empty-state" class="chat-empty-state">
+                  <div class="empty-icon-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                      <path
+                        d="M4 6.5C4 5.12 5.12 4 6.5 4H17.5C18.88 4 20 5.12 20 6.5V14.5C20 15.88 18.88 17 17.5 17H9L4.8 20.15C4.47 20.4 4 20.16 4 19.75V6.5Z"
+                        stroke="currentColor"
+                        stroke-width="1.5"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </div>
+                  <h2 class="chat-empty-title">Select a friend to chat</h2>
+                  <p class="chat-empty-copy">
+                    Search friends by username, send a chat request, and start messaging once they
+                    accept.
+                  </p>
+                </div>
+
+                <div id="chat-active" class="chat-active" hidden>
+                  <header class="chat-header">
+                    <div class="chat-peer">
+                      <button
+                        type="button"
+                        id="chat-back-btn"
+                        class="btn btn-ghost btn-sm chat-back-btn"
+                        aria-label="Back to friends list"
+                      >
+                        ←
+                      </button>
+                      <div class="avatar-circle" id="chat-peer-avatar" aria-hidden="true"></div>
+                      <div class="chat-peer-meta">
+                        <h2 class="chat-peer-name" id="chat-peer-name"></h2>
+                        <span class="chat-peer-handle" id="chat-peer-handle"></span>
+                      </div>
+                    </div>
+                    <span class="connected-pill">CONNECTED</span>
+                  </header>
+
+                  <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+                  <form id="chat-compose-form" class="chat-compose" novalidate>
+                    <input
+                      id="chat-input"
+                      type="text"
+                      class="chat-input"
+                      placeholder="Write a message…"
+                      maxlength="2000"
+                      autocomplete="off"
+                      aria-label="Message text"
+                    />
+                    <button type="submit" class="btn btn-primary btn-send" id="chat-send-btn">
+                      Send
+                    </button>
+                  </form>
+                </div>
+              </section>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="site-footer">
+        <div class="container footer-inner">
+          <span>MONO</span>
+          <span>Monochrome Minimalist Interface</span>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Profile / Account Settings Modal -->
+    <div
+      id="profile-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="profile-modal-title"
+      hidden
+    >
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <span class="placeholder-tag">ACCOUNT SETTINGS</span>
+            <h2 class="modal-title" id="profile-modal-title">Edit profile</h2>
+          </div>
+          <button
+            type="button"
+            id="profile-close-btn"
+            class="btn btn-sm modal-close-btn"
+            aria-label="Close profile settings"
+          >
+            ×
+          </button>
+        </div>
+
+        <div
+          id="profile-alert"
+          class="alert-banner"
+          role="alert"
+          aria-live="polite"
+          hidden
+        ></div>
+
+        <form id="profile-form" class="auth-form" novalidate>
+          <div class="field-row">
+            <div class="field">
+              <label for="profile-first-name" class="field-label">First name</label>
+              <input
+                id="profile-first-name"
+                name="firstName"
+                type="text"
+                class="field-input"
+                autocomplete="given-name"
+                maxlength="80"
+                required
+              />
+              <span class="field-error" id="err-profile-first-name" aria-live="polite"></span>
+            </div>
+
+            <div class="field">
+              <label for="profile-last-name" class="field-label">Last name</label>
+              <input
+                id="profile-last-name"
+                name="lastName"
+                type="text"
+                class="field-input"
+                autocomplete="family-name"
+                maxlength="80"
+                required
+              />
+              <span class="field-error" id="err-profile-last-name" aria-live="polite"></span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="profile-username" class="field-label">Username</label>
+            <div class="handle-input-wrap">
+              <span class="handle-prefix" aria-hidden="true">@</span>
+              <input
+                id="profile-username"
+                name="username"
+                type="text"
+                class="field-input handle-input"
+                autocomplete="username"
+                minlength="3"
+                maxlength="24"
+                required
+              />
+            </div>
+            <span class="field-hint">
+              3–24 characters using lowercase letters, numbers, or underscores.
+            </span>
+            <span class="field-error" id="err-profile-username" aria-live="polite"></span>
+          </div>
+
+          <div class="field">
+            <label for="profile-email" class="field-label">Email ID</label>
+            <input
+              id="profile-email"
+              name="email"
+              type="email"
+              class="field-input"
+              autocomplete="email"
+              maxlength="254"
+              required
+            />
+            <span class="field-error" id="err-profile-email" aria-live="polite"></span>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn btn-outline" id="profile-cancel-btn">
+              Cancel
+            </button>
+            <button type="submit" class="btn btn-primary" id="profile-save-btn">
+              Save changes
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

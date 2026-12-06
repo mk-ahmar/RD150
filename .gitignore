@@ -1,0 +1,7 @@
+target/
+data/
+.DS_Store
+*.log
+.idea/
+*.iml
+.github/modernize/
