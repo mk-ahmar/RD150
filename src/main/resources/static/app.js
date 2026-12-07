@@ -1,5 +1,7 @@
 const EMAIL_PATTERN = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
 const USERNAME_PATTERN = /^[a-z0-9_]{3,24}$/;
+const SOUND_MUTE_STORAGE_KEY = 'mono_sound_muted';
+let audioCtx = null;
 
 const state = {
   user: null,
@@ -23,6 +25,12 @@ const state = {
   groupFeedbackTimer: null,
   pendingResetToken: null,
   pendingResetEmail: '',
+  soundMuted: false,
+  hasInitializedFriendBaseline: false,
+  hasInitializedGroupBaseline: false,
+  lastSeenFriendMsgKey: new Map(),
+  lastSeenGroupMsgKey: new Map(),
+  lastIncomingChimeAt: 0,
 };
 
 const elements = {
@@ -93,6 +101,10 @@ const elements = {
   metaCreatedAt: document.getElementById('meta-created-at'),
   workspaceGreeting: document.getElementById('workspace-greeting'),
   workspaceHandle: document.getElementById('workspace-handle'),
+  soundToggleBtn: document.getElementById('sound-toggle-btn'),
+  soundIconOn: document.getElementById('sound-icon-on'),
+  soundIconMuted: document.getElementById('sound-icon-muted'),
+  soundToggleLabel: document.getElementById('sound-toggle-label'),
   friendSearchInput: document.getElementById('friend-search-input'),
   friendSearchClear: document.getElementById('friend-search-clear'),
   searchResultsBox: document.getElementById('search-results-box'),
@@ -396,6 +408,10 @@ function showGuestState() {
   state.activeGroupDetail = null;
   state.pendingResetToken = null;
   state.pendingResetEmail = '';
+  state.hasInitializedFriendBaseline = false;
+  state.hasInitializedGroupBaseline = false;
+  state.lastSeenFriendMsgKey.clear();
+  state.lastSeenGroupMsgKey.clear();
   state.renderedMessageIds.clear();
   state.messageEls.clear();
   state.outgoingReceiptEls.clear();
@@ -449,6 +465,109 @@ function getGroupInitials(name = '') {
   }
   const single = words[0] || '';
   return single.slice(0, 2).toUpperCase() || 'GR';
+}
+
+function getAudioContext() {
+  if (audioCtx) return audioCtx;
+  const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextCtor) return null;
+  audioCtx = new AudioContextCtor();
+  return audioCtx;
+}
+
+function unlockNotificationAudio() {
+  const ctx = getAudioContext();
+  if (ctx && ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
+}
+
+function playTone(ctx, frequency, startTime, duration, peakGain) {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(frequency, startTime);
+
+  gain.gain.setValueAtTime(0.0001, startTime);
+  gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(startTime);
+  osc.stop(startTime + duration + 0.02);
+}
+
+function playNotificationSound(kind = 'incoming') {
+  if (state.soundMuted) return;
+  const nowMs = Date.now();
+  if (kind === 'incoming' && nowMs - state.lastIncomingChimeAt < 400) {
+    return;
+  }
+
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  const trigger = () => {
+    const now = ctx.currentTime;
+    if (kind === 'outgoing') {
+      playTone(ctx, 587.33, now, 0.055, 0.05);
+      playTone(ctx, 783.99, now + 0.03, 0.06, 0.045);
+    } else {
+      state.lastIncomingChimeAt = Date.now();
+      playTone(ctx, 880, now, 0.14, 0.12);
+      playTone(ctx, 1174.66, now + 0.085, 0.22, 0.14);
+    }
+  };
+
+  if (ctx.state === 'suspended') {
+    ctx.resume().then(trigger).catch(() => {});
+  } else {
+    trigger();
+  }
+}
+
+function loadSoundPreference() {
+  try {
+    state.soundMuted = window.localStorage?.getItem(SOUND_MUTE_STORAGE_KEY) === '1';
+  } catch {
+    state.soundMuted = false;
+  }
+  syncSoundToggleUi();
+}
+
+function syncSoundToggleUi() {
+  if (!elements.soundToggleBtn) return;
+  const muted = Boolean(state.soundMuted);
+  elements.soundToggleBtn.classList.toggle('is-muted', muted);
+  elements.soundToggleBtn.setAttribute('aria-pressed', String(muted));
+  elements.soundToggleBtn.setAttribute(
+    'aria-label',
+    muted ? 'Unmute notification sounds' : 'Mute notification sounds'
+  );
+  elements.soundToggleBtn.title = muted ? 'Notification sound muted' : 'Notification sound on';
+  elements.soundIconOn.hidden = muted;
+  elements.soundIconMuted.hidden = !muted;
+  elements.soundToggleLabel.textContent = muted ? 'Muted' : 'Sound';
+}
+
+function toggleSoundMuted() {
+  state.soundMuted = !state.soundMuted;
+  try {
+    window.localStorage?.setItem(SOUND_MUTE_STORAGE_KEY, state.soundMuted ? '1' : '0');
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+  syncSoundToggleUi();
+  if (!state.soundMuted) {
+    unlockNotificationAudio();
+    playNotificationSound('incoming');
+  }
+}
+
+function buildMessageActivityKey(timestamp, senderId, content) {
+  if (!timestamp && !content) return '';
+  return `${timestamp || ''}|${senderId || ''}|${content || ''}`;
 }
 
 function showAuthenticatedState(user, subtitleText) {
@@ -1253,8 +1372,37 @@ async function loadOverview() {
     return;
   }
   if (!ok || !data) return;
+
+  let hasNewIncoming = false;
+  for (const item of data.friends || []) {
+    const friendId = item.friend?.id;
+    if (!friendId) continue;
+    const key = buildMessageActivityKey(
+      item.lastMessageAt,
+      item.lastMessageSenderId,
+      item.lastMessage
+    );
+    const prevKey = state.lastSeenFriendMsgKey.get(friendId) || '';
+    state.lastSeenFriendMsgKey.set(friendId, key);
+
+    if (
+      state.hasInitializedFriendBaseline &&
+      key &&
+      key !== prevKey &&
+      item.lastMessageSenderId !== state.user?.id &&
+      friendId !== state.activeFriendId
+    ) {
+      hasNewIncoming = true;
+    }
+  }
+  state.hasInitializedFriendBaseline = true;
+
   state.overview = data;
   renderOverview();
+
+  if (hasNewIncoming) {
+    playNotificationSound('incoming');
+  }
 }
 
 async function performSearch() {
@@ -1603,18 +1751,36 @@ async function loadMessages(friendId, { incremental = false } = {}) {
   }
 
   let added = false;
+  let hasNewIncoming = false;
   let newestIncomingUnreadId = 0;
   for (const msg of messages) {
-    if (appendMessageElement(msg)) added = true;
+    if (appendMessageElement(msg)) {
+      added = true;
+      if (incremental && msg.senderId !== state.user?.id) {
+        hasNewIncoming = true;
+      }
+    }
     if (msg.senderId !== state.user?.id && !msg.readAt && msg.id > newestIncomingUnreadId) {
       newestIncomingUnreadId = msg.id;
     }
+  }
+
+  if (messages.length > 0) {
+    const newest = messages[messages.length - 1];
+    state.lastSeenFriendMsgKey.set(
+      friendId,
+      buildMessageActivityKey(newest.createdAt, newest.senderId, newest.content)
+    );
   }
 
   syncOutgoingReceipts(data.deliveredUpToId || 0, data.readUpToId || 0);
 
   if (added && shouldScroll) {
     scrollChatToBottom();
+  }
+
+  if (hasNewIncoming) {
+    playNotificationSound('incoming');
   }
 
   if (newestIncomingUnreadId > 0 && document.visibilityState === 'visible') {
@@ -1673,6 +1839,10 @@ function handleRemovedFromActiveGroup(message) {
   state.activeGroupDetail = null;
   state.pendingResetToken = null;
   state.pendingResetEmail = '';
+  state.hasInitializedFriendBaseline = false;
+  state.hasInitializedGroupBaseline = false;
+  state.lastSeenFriendMsgKey.clear();
+  state.lastSeenGroupMsgKey.clear();
   state.renderedMessageIds.clear();
   state.messageEls.clear();
   state.outgoingReceiptEls.clear();
@@ -1756,8 +1926,35 @@ async function loadGroups() {
   }
   if (!ok || !data) return;
 
-  state.groups = data.groups || [];
+  const groups = data.groups || [];
+  let hasNewIncoming = false;
+  for (const group of groups) {
+    const key = buildMessageActivityKey(
+      group.lastMessageAt,
+      group.lastMessageSenderId,
+      group.lastMessage
+    );
+    const prevKey = state.lastSeenGroupMsgKey.get(group.id) || '';
+    state.lastSeenGroupMsgKey.set(group.id, key);
+
+    if (
+      state.hasInitializedGroupBaseline &&
+      key &&
+      key !== prevKey &&
+      group.lastMessageSenderId !== state.user?.id &&
+      group.id !== state.activeGroupId
+    ) {
+      hasNewIncoming = true;
+    }
+  }
+  state.hasInitializedGroupBaseline = true;
+
+  state.groups = groups;
   renderGroups();
+
+  if (hasNewIncoming) {
+    playNotificationSound('incoming');
+  }
 
   if (state.activeGroupId) {
     const updated = state.groups.find((g) => g.id === state.activeGroupId);
@@ -1870,12 +2067,30 @@ async function loadGroupMessages(groupId, { incremental = false } = {}) {
   }
 
   let added = false;
+  let hasNewIncoming = false;
   for (const msg of messages) {
-    if (appendGroupMessageElement(msg)) added = true;
+    if (appendGroupMessageElement(msg)) {
+      added = true;
+      if (incremental && msg.senderId !== state.user?.id) {
+        hasNewIncoming = true;
+      }
+    }
+  }
+
+  if (messages.length > 0) {
+    const newest = messages[messages.length - 1];
+    state.lastSeenGroupMsgKey.set(
+      groupId,
+      buildMessageActivityKey(newest.createdAt, newest.senderId, newest.content)
+    );
   }
 
   if (added && shouldScroll) {
     scrollChatToBottom();
+  }
+
+  if (hasNewIncoming) {
+    playNotificationSound('incoming');
   }
 }
 
@@ -2297,10 +2512,19 @@ async function handleSendMessage(event) {
 
       elements.chatInput.value = '';
       clearReplyTarget();
+      state.lastSeenGroupMsgKey.set(
+        groupId,
+        buildMessageActivityKey(
+          data.message.createdAt,
+          data.message.senderId,
+          data.message.content
+        )
+      );
       if (state.activeGroupId === groupId) {
         appendGroupMessageElement(data.message);
         scrollChatToBottom();
       }
+      playNotificationSound('outgoing');
       loadGroups();
     } catch {
       showWorkspaceFeedback('Network error while sending message.');
@@ -2334,10 +2558,15 @@ async function handleSendMessage(event) {
 
     elements.chatInput.value = '';
     clearReplyTarget();
+    state.lastSeenFriendMsgKey.set(
+      friendId,
+      buildMessageActivityKey(data.message.createdAt, data.message.senderId, data.message.content)
+    );
     if (state.activeFriendId === friendId) {
       appendMessageElement(data.message);
       scrollChatToBottom();
     }
+    playNotificationSound('outgoing');
     loadOverview();
   } catch {
     showWorkspaceFeedback('Network error while sending message.');
@@ -2503,9 +2732,14 @@ async function init() {
     state.searchTimer = setTimeout(performSearch, 200);
   });
   elements.friendSearchClear.addEventListener('click', clearSearch);
+  elements.soundToggleBtn.addEventListener('click', toggleSoundMuted);
   elements.chatBackBtn.addEventListener('click', closeActiveChatMobile);
   elements.chatReplyCancelBtn.addEventListener('click', clearReplyTarget);
   elements.chatComposeForm.addEventListener('submit', handleSendMessage);
+
+  document.addEventListener('pointerdown', unlockNotificationAudio, { passive: true });
+  document.addEventListener('keydown', unlockNotificationAudio, { passive: true });
+  loadSoundPreference();
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && state.user?.username) {

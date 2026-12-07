@@ -933,6 +933,11 @@ a:focus-visible {
   gap: 10px;
 }
 
+.sidebar-greeting-row > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+
 .sidebar-greeting {
   margin: 0;
   font-family: var(--font-display);
@@ -940,6 +945,9 @@ a:focus-visible {
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sidebar-handle {
@@ -947,6 +955,49 @@ a:focus-visible {
   font-family: var(--font-mono);
   font-size: 0.78125rem;
   color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-status-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sound-toggle-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--ink-primary);
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.sound-toggle-btn:hover {
+  border-color: var(--ink-primary);
+  background: var(--bg-subtle);
+}
+
+.sound-toggle-btn.is-muted {
+  color: var(--ink-muted);
+  opacity: 0.85;
+}
+
+.sound-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
 }
 
 .status-dot-label {
