@@ -6,6 +6,7 @@ public record GroupMessagesPageResponse(
     List<GroupMessageResponse> messages,
     boolean messagingAllowed,
     String myRole,
-    int memberCount
+    int memberCount,
+    boolean hasMoreOlder
 ) {
 }
