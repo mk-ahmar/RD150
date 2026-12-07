@@ -31,6 +31,10 @@ public class ChatMessage {
     @JoinColumn(name = "sender_id", nullable = false)
     private UserAccount sender;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reply_to_id")
+    private ChatMessage replyTo;
+
     @Column(nullable = false, length = 2000)
     private String content;
 
@@ -52,9 +56,20 @@ public class ChatMessage {
         String content,
         Instant createdAt
     ) {
+        this(chatRequest, sender, content, null, createdAt);
+    }
+
+    public ChatMessage(
+        ChatRequest chatRequest,
+        UserAccount sender,
+        String content,
+        ChatMessage replyTo,
+        Instant createdAt
+    ) {
         this.chatRequest = chatRequest;
         this.sender = sender;
         this.content = content;
+        this.replyTo = replyTo;
         this.createdAt = createdAt;
     }
 
@@ -68,6 +83,10 @@ public class ChatMessage {
 
     public UserAccount getSender() {
         return sender;
+    }
+
+    public ChatMessage getReplyTo() {
+        return replyTo;
     }
 
     public String getContent() {

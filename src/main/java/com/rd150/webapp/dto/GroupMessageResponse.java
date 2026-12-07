@@ -11,6 +11,7 @@ public record GroupMessageResponse(
     String senderFullName,
     String senderRole,
     String content,
+    ReplyPreviewResponse replyTo,
     Instant createdAt
 ) {
     public static GroupMessageResponse from(GroupMessage message, String senderRole) {
@@ -22,6 +23,7 @@ public record GroupMessageResponse(
             message.getSender().getFullName(),
             senderRole,
             message.getContent(),
+            ReplyPreviewResponse.from(message.getReplyTo()),
             message.getCreatedAt()
         );
     }

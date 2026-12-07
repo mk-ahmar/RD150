@@ -259,12 +259,16 @@ class GroupIntegrationTests {
             .andExpect(status().isForbidden());
 
         // Admins Alice and Bob can still message while restricted to admins
-        mockMvc.perform(post("/api/groups/" + groupId + "/messages")
+        MvcResult adminMsgRes = mockMvc.perform(post("/api/groups/" + groupId + "/messages")
                 .cookie(alice.cookie())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"content\": \"Admin announcement\"}"))
             .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.message.senderRole").value("ADMIN"));
+            .andExpect(jsonPath("$.message.senderRole").value("ADMIN"))
+            .andReturn();
+
+        long adminMsgId = objectMapper.readTree(adminMsgRes.getResponse().getContentAsString())
+            .path("message").path("id").asLong();
 
         // Charlie still sees messages incrementally and sees messagingAllowed=false
         mockMvc.perform(get("/api/groups/" + groupId + "/messages")
@@ -284,12 +288,28 @@ class GroupIntegrationTests {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.group.messagingAllowed").value(true));
 
-        // Regular participant Charlie can send messages again
+        // Regular participant Charlie replies directly to Alice's announcement message
         mockMvc.perform(post("/api/groups/" + groupId + "/messages")
                 .cookie(charlie.cookie())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"content\": \"Glad to be able to reply!\"}"))
-            .andExpect(status().isCreated());
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "content", "Glad to be able to reply!",
+                    "replyToMessageId", adminMsgId
+                ))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.message.replyTo.id").value(adminMsgId))
+            .andExpect(jsonPath("$.message.replyTo.senderUsername").value("alice_grp"))
+            .andExpect(jsonPath("$.message.replyTo.content").value("Admin announcement"));
+
+        // Replying to a nonexistent group message returns 404 Not Found
+        mockMvc.perform(post("/api/groups/" + groupId + "/messages")
+                .cookie(charlie.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "content", "Reply to missing",
+                    "replyToMessageId", 999999L
+                ))))
+            .andExpect(status().isNotFound());
 
         // Non-admin Charlie cannot remove participants
         mockMvc.perform(delete("/api/groups/" + groupId + "/members/" + bob.id())
@@ -368,5 +388,15 @@ class GroupIntegrationTests {
         // Missing group returns 404 Not Found
         mockMvc.perform(get("/api/groups/999999").cookie(alice.cookie()))
             .andExpect(status().isNotFound());
+
+        // Cannot reply to a message belonging to a different group
+        mockMvc.perform(post("/api/groups/" + soloGroupId + "/messages")
+                .cookie(alice.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "content", "Cross-group reply attempt",
+                    "replyToMessageId", firstMsgId
+                ))))
+            .andExpect(status().isForbidden());
     }
 }

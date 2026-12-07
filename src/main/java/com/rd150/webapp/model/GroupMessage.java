@@ -31,6 +31,10 @@ public class GroupMessage {
     @JoinColumn(name = "sender_id", nullable = false)
     private UserAccount sender;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reply_to_id")
+    private GroupMessage replyTo;
+
     @Column(nullable = false, length = 2000)
     private String content;
 
@@ -46,9 +50,20 @@ public class GroupMessage {
         String content,
         Instant createdAt
     ) {
+        this(group, sender, content, null, createdAt);
+    }
+
+    public GroupMessage(
+        ChatGroup group,
+        UserAccount sender,
+        String content,
+        GroupMessage replyTo,
+        Instant createdAt
+    ) {
         this.group = group;
         this.sender = sender;
         this.content = content;
+        this.replyTo = replyTo;
         this.createdAt = createdAt;
     }
 
@@ -62,6 +77,10 @@ public class GroupMessage {
 
     public UserAccount getSender() {
         return sender;
+    }
+
+    public GroupMessage getReplyTo() {
+        return replyTo;
     }
 
     public String getContent() {

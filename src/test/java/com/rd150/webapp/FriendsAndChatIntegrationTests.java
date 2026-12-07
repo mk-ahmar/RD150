@@ -271,6 +271,25 @@ class FriendsAndChatIntegrationTests {
             .andExpect(jsonPath("$.messages.length()").value(1))
             .andExpect(jsonPath("$.messages[0].content").value("Hi Alice, glad to connect!"));
 
+        // Alice replies directly to Bob's second message (WhatsApp-style quoted reply)
+        mockMvc.perform(post("/api/chats/" + bob.id() + "/messages")
+                .cookie(alice.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "content", "Same here, Bob!",
+                    "replyToMessageId", secondMsgId
+                ))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.message.replyTo.id").value(secondMsgId))
+            .andExpect(jsonPath("$.message.replyTo.senderUsername").value("bob_two"))
+            .andExpect(jsonPath("$.message.replyTo.content").value("Hi Alice, glad to connect!"));
+
+        mockMvc.perform(get("/api/chats/" + alice.id() + "/messages").cookie(bob.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.messages.length()").value(3))
+            .andExpect(jsonPath("$.messages[2].replyTo.id").value(secondMsgId))
+            .andExpect(jsonPath("$.messages[2].replyTo.content").value("Hi Alice, glad to connect!"));
+
         // Mutual reverse request auto-accepts, and sender can cancel pending requests
         MvcResult charlieReq = mockMvc.perform(post("/api/friends/requests")
                 .cookie(charlie.cookie())
@@ -298,6 +317,16 @@ class FriendsAndChatIntegrationTests {
                 .content("{\"username\": \"charlie_three\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.request.status").value("ACCEPTED"));
+
+        // Cannot reply to a message from a different 1:1 conversation
+        mockMvc.perform(post("/api/chats/" + charlie.id() + "/messages")
+                .cookie(alice.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "content", "Cross-chat reply attempt",
+                    "replyToMessageId", secondMsgId
+                ))))
+            .andExpect(status().isForbidden());
     }
 
     @Test

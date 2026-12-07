@@ -332,10 +332,32 @@ public class GroupService {
             );
         }
 
+        GroupMessage replyTo = resolveReplyTarget(group, request.replyToMessageId());
         GroupMessage saved = groupMessageRepository.save(
-            new GroupMessage(group, currentUser, request.content(), Instant.now())
+            new GroupMessage(group, currentUser, request.content(), replyTo, Instant.now())
         );
         return GroupMessageResponse.from(saved, actorMember.getRole().name());
+    }
+
+    private GroupMessage resolveReplyTarget(ChatGroup group, Long replyToMessageId) {
+        if (replyToMessageId == null) {
+            return null;
+        }
+        if (replyToMessageId <= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid reply message ID.");
+        }
+        GroupMessage replyTo = groupMessageRepository
+            .findById(replyToMessageId)
+            .orElseThrow(() ->
+                new ApiException(HttpStatus.NOT_FOUND, "Reply target message not found.")
+            );
+        if (!replyTo.getGroup().getId().equals(group.getId())) {
+            throw new ApiException(
+                HttpStatus.FORBIDDEN,
+                "You can only reply to messages in this group."
+            );
+        }
+        return replyTo;
     }
 
     private GroupMember requireMembership(Long groupId, Long userId) {

@@ -11,11 +11,28 @@ import org.springframework.data.repository.query.Param;
 
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> {
 
-    List<ChatMessage> findByChatRequestIdOrderByIdAsc(Long chatRequestId);
+    @Query("""
+        select m from ChatMessage m
+        join fetch m.sender
+        left join fetch m.replyTo rt
+        left join fetch rt.sender
+        where m.chatRequest.id = :chatRequestId
+        order by m.id asc
+        """)
+    List<ChatMessage> findByChatRequestIdOrderByIdAsc(@Param("chatRequestId") Long chatRequestId);
 
+    @Query("""
+        select m from ChatMessage m
+        join fetch m.sender
+        left join fetch m.replyTo rt
+        left join fetch rt.sender
+        where m.chatRequest.id = :chatRequestId
+          and m.id > :afterId
+        order by m.id asc
+        """)
     List<ChatMessage> findByChatRequestIdAndIdGreaterThanOrderByIdAsc(
-        Long chatRequestId,
-        Long afterId
+        @Param("chatRequestId") Long chatRequestId,
+        @Param("afterId") Long afterId
     );
 
     Optional<ChatMessage> findTopByChatRequestIdOrderByIdDesc(Long chatRequestId);

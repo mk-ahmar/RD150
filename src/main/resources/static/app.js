@@ -11,8 +11,11 @@ const state = {
   activeGroup: null,
   activeGroupDetail: null,
   renderedMessageIds: new Set(),
+  messageEls: new Map(),
   outgoingReceiptEls: new Map(),
   lastMessageId: 0,
+  replyTarget: null,
+  highlightTimer: null,
   searchTimer: null,
   overviewTimer: null,
   messageTimer: null,
@@ -126,6 +129,10 @@ const elements = {
   chatRestrictionBanner: document.getElementById('chat-restriction-banner'),
   chatRestrictionText: document.getElementById('chat-restriction-text'),
   bannerAllowMessagingBtn: document.getElementById('banner-allow-messaging-btn'),
+  chatReplyBar: document.getElementById('chat-reply-bar'),
+  chatReplyAuthor: document.getElementById('chat-reply-author'),
+  chatReplyText: document.getElementById('chat-reply-text'),
+  chatReplyCancelBtn: document.getElementById('chat-reply-cancel-btn'),
   chatComposeForm: document.getElementById('chat-compose-form'),
   chatInput: document.getElementById('chat-input'),
   chatSendBtn: document.getElementById('chat-send-btn'),
@@ -390,8 +397,10 @@ function showGuestState() {
   state.pendingResetToken = null;
   state.pendingResetEmail = '';
   state.renderedMessageIds.clear();
+  state.messageEls.clear();
   state.outgoingReceiptEls.clear();
   state.lastMessageId = 0;
+  clearReplyTarget();
 
   elements.body.dataset.authState = 'guest';
   elements.body.dataset.view = 'landing';
@@ -1363,7 +1372,96 @@ function syncOutgoingReceipts(deliveredUpToId = 0, readUpToId = 0) {
   }
 }
 
-function appendMessageElement(msg) {
+function formatReplyAuthorLabel(person) {
+  if (!person) return '';
+  if (person.senderId === state.user?.id) return 'You';
+  return person.senderFullName || `@${person.senderUsername}`;
+}
+
+function setReplyTarget(msg) {
+  if (!msg || elements.chatComposeForm.hidden) return;
+  state.replyTarget = {
+    id: msg.id,
+    senderId: msg.senderId,
+    senderUsername: msg.senderUsername,
+    senderFullName: msg.senderFullName,
+    content: msg.content,
+  };
+  elements.chatReplyAuthor.textContent = `Replying to ${formatReplyAuthorLabel(msg)}`;
+  elements.chatReplyText.textContent = msg.content;
+  elements.chatReplyBar.hidden = false;
+  elements.chatInput.focus();
+}
+
+function clearReplyTarget() {
+  state.replyTarget = null;
+  if (elements.chatReplyBar) {
+    elements.chatReplyBar.hidden = true;
+    elements.chatReplyAuthor.textContent = '';
+    elements.chatReplyText.textContent = '';
+  }
+}
+
+function scrollToMessageById(messageId) {
+  const targetRow = state.messageEls.get(messageId);
+  if (!targetRow) return;
+  targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  for (const el of elements.chatMessages.querySelectorAll('.msg-row.is-highlighted')) {
+    el.classList.remove('is-highlighted');
+  }
+  targetRow.classList.add('is-highlighted');
+  clearTimeout(state.highlightTimer);
+  state.highlightTimer = setTimeout(() => {
+    targetRow.classList.remove('is-highlighted');
+  }, 1400);
+}
+
+function createQuoteElement(replyTo) {
+  const quoteBtn = document.createElement('button');
+  quoteBtn.type = 'button';
+  quoteBtn.className = 'msg-quote';
+  quoteBtn.setAttribute('aria-label', `Jump to message from ${formatReplyAuthorLabel(replyTo)}`);
+  quoteBtn.addEventListener('click', () => scrollToMessageById(replyTo.id));
+
+  const author = document.createElement('span');
+  author.className = 'msg-quote-author';
+  author.textContent = formatReplyAuthorLabel(replyTo);
+
+  const text = document.createElement('span');
+  text.className = 'msg-quote-text';
+  text.textContent = replyTo.content;
+
+  quoteBtn.append(author, text);
+  return quoteBtn;
+}
+
+function createReplyActionButton(msg) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'msg-reply-btn';
+  btn.title = 'Reply';
+  btn.setAttribute('aria-label', 'Reply to message');
+
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'msg-reply-icon');
+
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M8.5 5.5L4 10L8.5 14.5M4.5 10H12.5C14.7 10 16.5 11.8 16.5 14V15');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.6');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+
+  svg.appendChild(path);
+  btn.appendChild(svg);
+  btn.addEventListener('click', () => setReplyTarget(msg));
+  return btn;
+}
+
+function renderMessageRow(msg, { isGroup = false } = {}) {
   if (state.renderedMessageIds.has(msg.id)) return false;
   state.renderedMessageIds.add(msg.id);
   if (msg.id > state.lastMessageId) state.lastMessageId = msg.id;
@@ -1374,10 +1472,55 @@ function appendMessageElement(msg) {
   const isMine = msg.senderId === state.user?.id;
   const row = document.createElement('div');
   row.className = `msg-row ${isMine ? 'is-mine' : 'is-theirs'}`;
+  row.dataset.messageId = String(msg.id);
+  state.messageEls.set(msg.id, row);
 
   const bubble = document.createElement('div');
   bubble.className = 'msg-bubble';
-  bubble.textContent = msg.content;
+  const hasSender = isGroup && !isMine;
+  const hasQuote = Boolean(msg.replyTo);
+
+  if (hasSender || hasQuote) {
+    bubble.classList.add('has-rich-content');
+    if (hasSender) {
+      const senderLine = document.createElement('div');
+      senderLine.className = 'msg-sender-line';
+
+      const senderName = document.createElement('span');
+      senderName.className = 'msg-sender-name';
+      senderName.textContent = msg.senderFullName;
+
+      const senderHandle = document.createElement('span');
+      senderHandle.className = 'msg-sender-handle';
+      senderHandle.textContent = `@${msg.senderUsername}`;
+
+      senderLine.append(senderName, senderHandle);
+      if (msg.senderRole === 'ADMIN') {
+        const adminTag = document.createElement('span');
+        adminTag.className = 'role-tag';
+        adminTag.textContent = 'ADMIN';
+        senderLine.appendChild(adminTag);
+      }
+      bubble.appendChild(senderLine);
+    }
+
+    if (hasQuote) {
+      bubble.appendChild(createQuoteElement(msg.replyTo));
+    }
+
+    const msgText = document.createElement('div');
+    msgText.className = 'msg-text';
+    msgText.textContent = msg.content;
+    bubble.appendChild(msgText);
+  } else {
+    bubble.textContent = msg.content;
+  }
+
+  bubble.addEventListener('dblclick', () => setReplyTarget(msg));
+
+  const bubbleWrap = document.createElement('div');
+  bubbleWrap.className = 'msg-bubble-wrap';
+  bubbleWrap.append(bubble, createReplyActionButton(msg));
 
   const metaRow = document.createElement('div');
   metaRow.className = 'msg-meta-row';
@@ -1387,15 +1530,19 @@ function appendMessageElement(msg) {
   time.textContent = formatShortTime(msg.createdAt);
   metaRow.appendChild(time);
 
-  if (isMine) {
+  if (!isGroup && isMine) {
     const receipt = createReceiptSpan(msg.status || 'SENT');
     state.outgoingReceiptEls.set(msg.id, receipt);
     metaRow.appendChild(receipt);
   }
 
-  row.append(bubble, metaRow);
+  row.append(bubbleWrap, metaRow);
   elements.chatMessages.appendChild(row);
   return true;
+}
+
+function appendMessageElement(msg) {
+  return renderMessageRow(msg, { isGroup: false });
 }
 
 function isNearBottom(container) {
@@ -1442,6 +1589,7 @@ async function loadMessages(friendId, { incremental = false } = {}) {
   if (!incremental) {
     elements.chatMessages.textContent = '';
     state.renderedMessageIds.clear();
+    state.messageEls.clear();
     state.outgoingReceiptEls.clear();
     state.lastMessageId = 0;
 
@@ -1479,11 +1627,14 @@ function openChatWithFriend(friend) {
   state.activeGroup = null;
   state.activeFriendId = friend.id;
   state.renderedMessageIds.clear();
+  state.messageEls.clear();
   state.outgoingReceiptEls.clear();
   state.lastMessageId = 0;
+  clearReplyTarget();
 
   elements.chatEmptyState.hidden = true;
   elements.chatActive.hidden = false;
+  elements.chatActive.classList.remove('is-compose-locked');
   elements.workspaceShell.classList.add('has-active-chat');
 
   elements.chatPeerAvatar.classList.remove('is-group');
@@ -1523,8 +1674,10 @@ function handleRemovedFromActiveGroup(message) {
   state.pendingResetToken = null;
   state.pendingResetEmail = '';
   state.renderedMessageIds.clear();
+  state.messageEls.clear();
   state.outgoingReceiptEls.clear();
   state.lastMessageId = 0;
+  clearReplyTarget();
   clearInterval(state.messageTimer);
   state.messageTimer = null;
 
@@ -1635,12 +1788,14 @@ function syncActiveGroupHeaderAndComposer() {
   elements.groupInfoBtn.hidden = false;
 
   if (group.messagingAllowed) {
+    elements.chatActive.classList.remove('is-compose-locked');
     elements.chatRestrictionBanner.hidden = true;
     elements.bannerAllowMessagingBtn.hidden = true;
     elements.chatLockedBar.hidden = true;
     elements.chatComposeForm.hidden = false;
     elements.chatInput.placeholder = `Message ${group.name}…`;
   } else if (isAdmin) {
+    elements.chatActive.classList.remove('is-compose-locked');
     elements.chatRestrictionBanner.hidden = false;
     elements.chatRestrictionText.textContent =
       'Messaging restricted · Only admins can send messages.';
@@ -1649,6 +1804,8 @@ function syncActiveGroupHeaderAndComposer() {
     elements.chatComposeForm.hidden = false;
     elements.chatInput.placeholder = `Message ${group.name} (admins only)…`;
   } else {
+    elements.chatActive.classList.add('is-compose-locked');
+    clearReplyTarget();
     elements.chatRestrictionBanner.hidden = true;
     elements.bannerAllowMessagingBtn.hidden = true;
     elements.chatComposeForm.hidden = true;
@@ -1658,60 +1815,7 @@ function syncActiveGroupHeaderAndComposer() {
 }
 
 function appendGroupMessageElement(msg) {
-  if (state.renderedMessageIds.has(msg.id)) return false;
-  state.renderedMessageIds.add(msg.id);
-  if (msg.id > state.lastMessageId) state.lastMessageId = msg.id;
-
-  const emptyBanner = elements.chatMessages.querySelector('.chat-day-empty');
-  if (emptyBanner) emptyBanner.remove();
-
-  const isMine = msg.senderId === state.user?.id;
-  const row = document.createElement('div');
-  row.className = `msg-row ${isMine ? 'is-mine' : 'is-theirs'}`;
-
-  const bubble = document.createElement('div');
-  if (isMine) {
-    bubble.className = 'msg-bubble';
-    bubble.textContent = msg.content;
-  } else {
-    bubble.className = 'msg-bubble has-sender';
-    const senderLine = document.createElement('div');
-    senderLine.className = 'msg-sender-line';
-
-    const senderName = document.createElement('span');
-    senderName.className = 'msg-sender-name';
-    senderName.textContent = msg.senderFullName;
-
-    const senderHandle = document.createElement('span');
-    senderHandle.className = 'msg-sender-handle';
-    senderHandle.textContent = `@${msg.senderUsername}`;
-
-    senderLine.append(senderName, senderHandle);
-    if (msg.senderRole === 'ADMIN') {
-      const adminTag = document.createElement('span');
-      adminTag.className = 'role-tag';
-      adminTag.textContent = 'ADMIN';
-      senderLine.appendChild(adminTag);
-    }
-
-    const msgText = document.createElement('div');
-    msgText.className = 'msg-text';
-    msgText.textContent = msg.content;
-
-    bubble.append(senderLine, msgText);
-  }
-
-  const metaRow = document.createElement('div');
-  metaRow.className = 'msg-meta-row';
-
-  const time = document.createElement('span');
-  time.className = 'msg-time';
-  time.textContent = formatShortTime(msg.createdAt);
-  metaRow.appendChild(time);
-
-  row.append(bubble, metaRow);
-  elements.chatMessages.appendChild(row);
-  return true;
+  return renderMessageRow(msg, { isGroup: true });
 }
 
 async function loadGroupMessages(groupId, { incremental = false } = {}) {
@@ -1752,6 +1856,7 @@ async function loadGroupMessages(groupId, { incremental = false } = {}) {
   if (!incremental) {
     elements.chatMessages.textContent = '';
     state.renderedMessageIds.clear();
+    state.messageEls.clear();
     state.outgoingReceiptEls.clear();
     state.lastMessageId = 0;
 
@@ -1779,8 +1884,10 @@ function openChatWithGroup(group) {
   state.activeGroupId = group.id;
   state.activeGroup = { ...group };
   state.renderedMessageIds.clear();
+  state.messageEls.clear();
   state.outgoingReceiptEls.clear();
   state.lastMessageId = 0;
+  clearReplyTarget();
 
   elements.chatEmptyState.hidden = true;
   elements.chatActive.hidden = false;
@@ -1800,6 +1907,7 @@ function closeActiveChatMobile() {
   state.activeFriendId = null;
   state.activeGroupId = null;
   state.activeGroup = null;
+  clearReplyTarget();
   clearInterval(state.messageTimer);
   state.messageTimer = null;
   elements.workspaceShell.classList.remove('has-active-chat');
@@ -2162,6 +2270,8 @@ async function handleSendMessage(event) {
   event.preventDefault();
   const content = elements.chatInput.value.trim();
   if (!content) return;
+  const replyToMessageId = state.replyTarget?.id || null;
+  const payload = replyToMessageId ? { content, replyToMessageId } : { content };
 
   if (state.activeGroupId) {
     const groupId = state.activeGroupId;
@@ -2169,7 +2279,7 @@ async function handleSendMessage(event) {
     try {
       const { ok, status, data } = await apiRequest(`/api/groups/${groupId}/messages`, {
         method: 'POST',
-        body: JSON.stringify({ content }),
+        body: JSON.stringify(payload),
       });
 
       if (status === 401) {
@@ -2186,6 +2296,7 @@ async function handleSendMessage(event) {
       }
 
       elements.chatInput.value = '';
+      clearReplyTarget();
       if (state.activeGroupId === groupId) {
         appendGroupMessageElement(data.message);
         scrollChatToBottom();
@@ -2209,7 +2320,7 @@ async function handleSendMessage(event) {
   try {
     const { ok, status, data } = await apiRequest(`/api/chats/${friendId}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ content }),
+      body: JSON.stringify(payload),
     });
 
     if (status === 401) {
@@ -2222,6 +2333,7 @@ async function handleSendMessage(event) {
     }
 
     elements.chatInput.value = '';
+    clearReplyTarget();
     if (state.activeFriendId === friendId) {
       appendMessageElement(data.message);
       scrollChatToBottom();
@@ -2344,6 +2456,8 @@ async function init() {
         closeCreateGroupModal();
       } else if (!elements.profileModal.hidden) {
         closeProfileModal();
+      } else if (state.replyTarget) {
+        clearReplyTarget();
       }
     }
   });
@@ -2390,6 +2504,7 @@ async function init() {
   });
   elements.friendSearchClear.addEventListener('click', clearSearch);
   elements.chatBackBtn.addEventListener('click', closeActiveChatMobile);
+  elements.chatReplyCancelBtn.addEventListener('click', clearReplyTarget);
   elements.chatComposeForm.addEventListener('submit', handleSendMessage);
 
   document.addEventListener('visibilitychange', () => {

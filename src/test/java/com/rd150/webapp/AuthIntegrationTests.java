@@ -44,7 +44,7 @@ class AuthIntegrationTests {
 
         String stylesCss = Files.readString(Path.of("src/main/resources/static/styles.css"));
         assertThat(stylesCss).contains("--btn-bg: #b1c8de;");
-        assertThat(stylesCss).contains("--danger-bg: #f27f77;");
+        assertThat(stylesCss).contains("--danger-bg: #eba7a2;");
         assertThat(stylesCss).contains("--danger-ink: #ed1607;");
 
         for (String relPath : files) {
@@ -55,11 +55,11 @@ class AuthIntegrationTests {
                 String hex = hexMatcher.group(1).toLowerCase();
                 if (("0ea5e9".equals(hex)
                         || "b1c8de".equals(hex)
-                        || "f27f77".equals(hex)
+                        || "eba7a2".equals(hex)
                         || "ed1607".equals(hex))
                     && "src/main/resources/static/styles.css".equals(relPath)) {
                     // Explicit sky-blue read receipt (#0ea5e9), button color (#b1c8de),
-                    // and password save button (#f27f77 background, #ed1607 text).
+                    // and password save button (#eba7a2 background, #ed1607 text).
                     continue;
                 }
                 if (hex.length() == 3) {

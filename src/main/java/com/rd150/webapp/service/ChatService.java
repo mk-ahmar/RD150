@@ -102,10 +102,32 @@ public class ChatService {
         SendMessageRequest request
     ) {
         ChatRequest chatRequest = requireAcceptedConnection(currentUser.getId(), friendId);
+        ChatMessage replyTo = resolveReplyTarget(chatRequest, request.replyToMessageId());
         ChatMessage saved = chatMessageRepository.save(
-            new ChatMessage(chatRequest, currentUser, request.content(), Instant.now())
+            new ChatMessage(chatRequest, currentUser, request.content(), replyTo, Instant.now())
         );
         return ChatMessageResponse.from(saved);
+    }
+
+    private ChatMessage resolveReplyTarget(ChatRequest chatRequest, Long replyToMessageId) {
+        if (replyToMessageId == null) {
+            return null;
+        }
+        if (replyToMessageId <= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid reply message ID.");
+        }
+        ChatMessage replyTo = chatMessageRepository
+            .findById(replyToMessageId)
+            .orElseThrow(() ->
+                new ApiException(HttpStatus.NOT_FOUND, "Reply target message not found.")
+            );
+        if (!replyTo.getChatRequest().getId().equals(chatRequest.getId())) {
+            throw new ApiException(
+                HttpStatus.FORBIDDEN,
+                "You can only reply to messages in this conversation."
+            );
+        }
+        return replyTo;
     }
 
     private ChatRequest requireAcceptedConnection(Long currentUserId, Long friendId) {
