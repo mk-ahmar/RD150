@@ -111,8 +111,16 @@ class AuthIntegrationTests {
         mockMvc.perform(get("/styles.css"))
             .andExpect(status().isOk());
 
-        mockMvc.perform(get("/app.js"))
-            .andExpect(status().isOk());
+        MvcResult appJsResult = mockMvc.perform(get("/app.js"))
+            .andExpect(status().isOk())
+            .andReturn();
+        String appJs = appJsResult.getResponse().getContentAsString();
+        assertThat(appJs)
+            .contains("async function loadMessages")
+            .contains("async function loadGroupMessages")
+            .contains("handleRenameGroupSubmit")
+            .contains("/demote")
+            .contains("configureAmbientAudioSession");
     }
 
     @Test

@@ -37,10 +37,16 @@ public class ChatController {
     public ResponseEntity<ChatMessagesPageResponse> getMessages(
         @PathVariable Long friendId,
         @RequestParam(name = "afterId", required = false) Long afterId,
+        @RequestParam(name = "beforeId", required = false) Long beforeId,
         HttpServletRequest servletRequest
     ) {
         UserAccount currentUser = currentUserResolver.requireWithUsername(servletRequest);
-        ChatMessagesPageResponse page = chatService.getMessages(currentUser, friendId, afterId);
+        ChatMessagesPageResponse page = chatService.getMessages(
+            currentUser,
+            friendId,
+            afterId,
+            beforeId
+        );
         return ResponseEntity
             .ok()
             .header(HttpHeaders.CACHE_CONTROL, "no-store")

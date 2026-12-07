@@ -287,8 +287,19 @@ class FriendsAndChatIntegrationTests {
         mockMvc.perform(get("/api/chats/" + alice.id() + "/messages").cookie(bob.cookie()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.messages.length()").value(3))
+            .andExpect(jsonPath("$.hasMoreOlder").value(false))
             .andExpect(jsonPath("$.messages[2].replyTo.id").value(secondMsgId))
             .andExpect(jsonPath("$.messages[2].replyTo.content").value("Hi Alice, glad to connect!"));
+
+        // Cursor pagination via beforeId fetches older messages strictly before the given ID
+        mockMvc.perform(get("/api/chats/" + alice.id() + "/messages")
+                .param("beforeId", String.valueOf(secondMsgId))
+                .cookie(bob.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.messages.length()").value(1))
+            .andExpect(jsonPath("$.messages[0].id").value(firstMsgId))
+            .andExpect(jsonPath("$.messages[0].content").value("Hey Bob!"))
+            .andExpect(jsonPath("$.hasMoreOlder").value(false));
 
         // Mutual reverse request auto-accepts, and sender can cancel pending requests
         MvcResult charlieReq = mockMvc.perform(post("/api/friends/requests")

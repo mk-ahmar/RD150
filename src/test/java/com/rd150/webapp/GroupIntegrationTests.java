@@ -416,7 +416,17 @@ class GroupIntegrationTests {
         mockMvc.perform(get("/api/groups/" + groupId + "/messages").cookie(alice.cookie()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.messages.length()").value(3))
+            .andExpect(jsonPath("$.hasMoreOlder").value(false))
             .andExpect(jsonPath("$.messages[0].senderRole").value("FORMER_MEMBER"));
+
+        // Cursor pagination via beforeId returns only messages strictly before adminMsgId
+        mockMvc.perform(get("/api/groups/" + groupId + "/messages")
+                .param("beforeId", String.valueOf(adminMsgId))
+                .cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.messages.length()").value(1))
+            .andExpect(jsonPath("$.messages[0].id").value(firstMsgId))
+            .andExpect(jsonPath("$.hasMoreOlder").value(false));
 
         // Creator Alice can remove promoted admin Bob, and Dana (stranger) has no access
         mockMvc.perform(delete("/api/groups/" + groupId + "/members/" + bob.id())

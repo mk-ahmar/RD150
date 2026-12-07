@@ -1468,6 +1468,12 @@ a:focus-visible {
   color: var(--ink-muted);
 }
 
+.chat-load-older-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0 6px;
+}
+
 .msg-row {
   display: flex;
   flex-direction: column;

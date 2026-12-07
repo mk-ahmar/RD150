@@ -1,7 +1,5 @@
 package com.rd150.webapp.service;
 
-import com.rd150.webapp.dto.ChatMessageResponse;
-import com.rd150.webapp.dto.ChatMessagesPageResponse;
 import com.rd150.webapp.dto.ChatRequestSummary;
 import com.rd150.webapp.dto.FriendSummary;
 import com.rd150.webapp.dto.FriendsOverviewResponse;
@@ -21,7 +19,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
