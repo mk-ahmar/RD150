@@ -492,7 +492,7 @@
                   </div>
                 </div>
 
-                <div class="sidebar-tabs" role="tablist" aria-label="Workspace lists">
+                <div class="sidebar-tabs sidebar-tabs-three" role="tablist" aria-label="Workspace lists">
                   <button
                     type="button"
                     role="tab"
@@ -502,6 +502,16 @@
                   >
                     <span>Friends</span>
                     <span class="count-pill" id="friends-count">0</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="tab-groups"
+                    class="sidebar-tab"
+                    aria-selected="false"
+                  >
+                    <span>Groups</span>
+                    <span class="count-pill" id="groups-count">0</span>
                   </button>
                   <button
                     type="button"
@@ -523,6 +533,29 @@
                       <p class="empty-copy">
                         Search by @username above and send a chat request to start messaging.
                       </p>
+                    </div>
+                  </div>
+
+                  <div id="panel-groups" role="tabpanel" aria-labelledby="tab-groups" hidden>
+                    <div class="groups-toolbar">
+                      <span class="section-caption">YOUR GROUPS</span>
+                      <button type="button" class="btn btn-primary btn-xs" id="new-group-btn">
+                        + New group
+                      </button>
+                    </div>
+                    <div id="groups-list" class="friends-list"></div>
+                    <div id="groups-empty" class="sidebar-empty">
+                      <p class="empty-title">No groups yet</p>
+                      <p class="empty-copy">
+                        Create a group with your friends to chat together in one place.
+                      </p>
+                      <button
+                        type="button"
+                        class="btn btn-outline btn-sm empty-cta-btn"
+                        id="empty-new-group-btn"
+                      >
+                        Create group
+                      </button>
                     </div>
                   </div>
 
@@ -555,10 +588,10 @@
                       />
                     </svg>
                   </div>
-                  <h2 class="chat-empty-title">Select a friend to chat</h2>
+                  <h2 class="chat-empty-title">Select a friend or group</h2>
                   <p class="chat-empty-copy">
-                    Search friends by username, send a chat request, and start messaging once they
-                    accept.
+                    Search friends by username, send a chat request, or create a group with your
+                    friends to start messaging.
                   </p>
                 </div>
 
@@ -569,7 +602,7 @@
                         type="button"
                         id="chat-back-btn"
                         class="btn btn-ghost btn-sm chat-back-btn"
-                        aria-label="Back to friends list"
+                        aria-label="Back to workspace list"
                       >
                         ←
                       </button>
@@ -579,10 +612,34 @@
                         <span class="chat-peer-handle" id="chat-peer-handle"></span>
                       </div>
                     </div>
-                    <span class="connected-pill">CONNECTED</span>
+                    <div class="chat-header-actions">
+                      <span class="connected-pill" id="chat-status-pill">CONNECTED</span>
+                      <button
+                        type="button"
+                        class="btn btn-outline btn-xs"
+                        id="group-info-btn"
+                        hidden
+                      >
+                        Group info
+                      </button>
+                    </div>
                   </header>
 
                   <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+                  <div id="chat-restriction-banner" class="chat-restriction-banner" hidden>
+                    <span id="chat-restriction-text">
+                      Messaging restricted · Only admins can send messages.
+                    </span>
+                    <button
+                      type="button"
+                      class="btn btn-outline btn-xs"
+                      id="banner-allow-messaging-btn"
+                      hidden
+                    >
+                      Allow messaging
+                    </button>
+                  </div>
 
                   <form id="chat-compose-form" class="chat-compose" novalidate>
                     <input
@@ -598,6 +655,12 @@
                       Send
                     </button>
                   </form>
+
+                  <div id="chat-locked-bar" class="chat-locked-bar" hidden>
+                    <span id="chat-locked-text">
+                      Only group admins can send messages right now.
+                    </span>
+                  </div>
                 </div>
               </section>
             </div>
@@ -721,6 +784,161 @@
             </button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- Create Group Modal -->
+    <div
+      id="create-group-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="create-group-modal-title"
+      hidden
+    >
+      <div class="modal-card modal-card-wide">
+        <div class="modal-header">
+          <div>
+            <span class="placeholder-tag">NEW GROUP</span>
+            <h2 class="modal-title" id="create-group-modal-title">Create a group</h2>
+          </div>
+          <button
+            type="button"
+            id="create-group-close-btn"
+            class="btn btn-sm modal-close-btn"
+            aria-label="Close create group modal"
+          >
+            ×
+          </button>
+        </div>
+
+        <div
+          id="create-group-alert"
+          class="alert-banner"
+          role="alert"
+          aria-live="polite"
+          hidden
+        ></div>
+
+        <form id="create-group-form" class="auth-form" novalidate>
+          <div class="field">
+            <label for="create-group-name" class="field-label">Group name</label>
+            <input
+              id="create-group-name"
+              name="name"
+              type="text"
+              class="field-input"
+              placeholder="Weekend Crew"
+              maxlength="80"
+              autocomplete="off"
+              required
+            />
+            <span class="field-error" id="err-create-group-name" aria-live="polite"></span>
+          </div>
+
+          <div class="field">
+            <div class="picker-header">
+              <span class="field-label">Select friends</span>
+              <span class="muted-tag" id="create-group-selected-count">0 selected</span>
+            </div>
+            <div id="create-group-friends-list" class="picker-list"></div>
+            <p id="create-group-friends-empty" class="empty-line" hidden>
+              No connected friends yet. You can still create the group and add friends later.
+            </p>
+            <span class="field-hint">
+              As the group creator, you will automatically be the group admin.
+            </span>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn btn-outline" id="create-group-cancel-btn">
+              Cancel
+            </button>
+            <button type="submit" class="btn btn-primary" id="create-group-submit-btn">
+              Create group
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Group Info & Admin Controls Modal -->
+    <div
+      id="group-info-modal"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="group-info-title"
+      hidden
+    >
+      <div class="modal-card modal-card-wide modal-card-scrollable">
+        <div class="modal-header">
+          <div>
+            <span class="placeholder-tag" id="group-info-role-tag">GROUP</span>
+            <h2 class="modal-title" id="group-info-title">Group details</h2>
+          </div>
+          <button
+            type="button"
+            id="group-info-close-btn"
+            class="btn btn-sm modal-close-btn"
+            aria-label="Close group details"
+          >
+            ×
+          </button>
+        </div>
+
+        <div
+          id="group-info-alert"
+          class="alert-banner"
+          role="alert"
+          aria-live="polite"
+          hidden
+        ></div>
+
+        <div
+          id="group-info-feedback"
+          class="workspace-feedback"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></div>
+
+        <div class="group-modal-body">
+          <div class="group-section-box">
+            <div class="group-setting-row">
+              <div>
+                <div class="section-caption section-caption-tight">GROUP MESSAGING</div>
+                <p id="group-messaging-status-text" class="group-setting-copy">
+                  All participants can send messages.
+                </p>
+              </div>
+              <button
+                type="button"
+                class="btn btn-outline btn-xs"
+                id="group-toggle-messaging-btn"
+                hidden
+              >
+                Revoke messaging
+              </button>
+            </div>
+          </div>
+
+          <div class="group-section-box" id="group-add-section" hidden>
+            <div class="section-caption section-caption-tight">ADD FRIENDS TO GROUP</div>
+            <div id="group-add-friends-list" class="group-roster-list"></div>
+            <p id="group-add-friends-empty" class="empty-line" hidden>
+              All your connected friends are already in this group.
+            </p>
+          </div>
+
+          <div class="group-section-box">
+            <div class="picker-header">
+              <span class="section-caption section-caption-tight">PARTICIPANTS</span>
+              <span class="count-pill" id="group-members-count">0</span>
+            </div>
+            <div id="group-members-list" class="group-roster-list"></div>
+          </div>
+        </div>
       </div>
     </div>
 

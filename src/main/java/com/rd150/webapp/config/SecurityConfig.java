@@ -65,7 +65,8 @@ public class SecurityConfig {
                     "/api/auth/**",
                     "/api/users/**",
                     "/api/friends/**",
-                    "/api/chats/**"
+                    "/api/chats/**",
+                    "/api/groups/**"
                 ).permitAll()
                 .anyRequest().authenticated()
             )

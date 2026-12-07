@@ -4,8 +4,12 @@ const USERNAME_PATTERN = /^[a-z0-9_]{3,24}$/;
 const state = {
   user: null,
   overview: { incoming: [], outgoing: [], friends: [] },
+  groups: [],
   activeSidebarTab: 'friends',
   activeFriendId: null,
+  activeGroupId: null,
+  activeGroup: null,
+  activeGroupDetail: null,
   renderedMessageIds: new Set(),
   outgoingReceiptEls: new Map(),
   lastMessageId: 0,
@@ -13,6 +17,7 @@ const state = {
   overviewTimer: null,
   messageTimer: null,
   feedbackTimer: null,
+  groupFeedbackTimer: null,
 };
 
 const elements = {
@@ -69,13 +74,20 @@ const elements = {
   searchResultsList: document.getElementById('search-results-list'),
   workspaceFeedback: document.getElementById('workspace-feedback'),
   tabFriends: document.getElementById('tab-friends'),
+  tabGroups: document.getElementById('tab-groups'),
   tabRequests: document.getElementById('tab-requests'),
   panelFriends: document.getElementById('panel-friends'),
+  panelGroups: document.getElementById('panel-groups'),
   panelRequests: document.getElementById('panel-requests'),
   friendsCount: document.getElementById('friends-count'),
+  groupsCount: document.getElementById('groups-count'),
   requestsBadge: document.getElementById('requests-badge'),
   friendsList: document.getElementById('friends-list'),
   friendsEmpty: document.getElementById('friends-empty'),
+  newGroupBtn: document.getElementById('new-group-btn'),
+  emptyNewGroupBtn: document.getElementById('empty-new-group-btn'),
+  groupsList: document.getElementById('groups-list'),
+  groupsEmpty: document.getElementById('groups-empty'),
   incomingRequestsList: document.getElementById('incoming-requests-list'),
   incomingEmpty: document.getElementById('incoming-empty'),
   outgoingRequestsList: document.getElementById('outgoing-requests-list'),
@@ -86,10 +98,17 @@ const elements = {
   chatPeerAvatar: document.getElementById('chat-peer-avatar'),
   chatPeerName: document.getElementById('chat-peer-name'),
   chatPeerHandle: document.getElementById('chat-peer-handle'),
+  chatStatusPill: document.getElementById('chat-status-pill'),
+  groupInfoBtn: document.getElementById('group-info-btn'),
   chatMessages: document.getElementById('chat-messages'),
+  chatRestrictionBanner: document.getElementById('chat-restriction-banner'),
+  chatRestrictionText: document.getElementById('chat-restriction-text'),
+  bannerAllowMessagingBtn: document.getElementById('banner-allow-messaging-btn'),
   chatComposeForm: document.getElementById('chat-compose-form'),
   chatInput: document.getElementById('chat-input'),
   chatSendBtn: document.getElementById('chat-send-btn'),
+  chatLockedBar: document.getElementById('chat-locked-bar'),
+  chatLockedText: document.getElementById('chat-locked-text'),
   profileModal: document.getElementById('profile-modal'),
   profileCloseBtn: document.getElementById('profile-close-btn'),
   profileCancelBtn: document.getElementById('profile-cancel-btn'),
@@ -100,6 +119,29 @@ const elements = {
   profileLastName: document.getElementById('profile-last-name'),
   profileUsername: document.getElementById('profile-username'),
   profileEmail: document.getElementById('profile-email'),
+  createGroupModal: document.getElementById('create-group-modal'),
+  createGroupCloseBtn: document.getElementById('create-group-close-btn'),
+  createGroupCancelBtn: document.getElementById('create-group-cancel-btn'),
+  createGroupSubmitBtn: document.getElementById('create-group-submit-btn'),
+  createGroupForm: document.getElementById('create-group-form'),
+  createGroupAlert: document.getElementById('create-group-alert'),
+  createGroupName: document.getElementById('create-group-name'),
+  createGroupSelectedCount: document.getElementById('create-group-selected-count'),
+  createGroupFriendsList: document.getElementById('create-group-friends-list'),
+  createGroupFriendsEmpty: document.getElementById('create-group-friends-empty'),
+  groupInfoModal: document.getElementById('group-info-modal'),
+  groupInfoRoleTag: document.getElementById('group-info-role-tag'),
+  groupInfoTitle: document.getElementById('group-info-title'),
+  groupInfoCloseBtn: document.getElementById('group-info-close-btn'),
+  groupInfoAlert: document.getElementById('group-info-alert'),
+  groupInfoFeedback: document.getElementById('group-info-feedback'),
+  groupMessagingStatusText: document.getElementById('group-messaging-status-text'),
+  groupToggleMessagingBtn: document.getElementById('group-toggle-messaging-btn'),
+  groupAddSection: document.getElementById('group-add-section'),
+  groupAddFriendsList: document.getElementById('group-add-friends-list'),
+  groupAddFriendsEmpty: document.getElementById('group-add-friends-empty'),
+  groupMembersCount: document.getElementById('group-members-count'),
+  groupMembersList: document.getElementById('group-members-list'),
 };
 
 const registerFieldMap = {
@@ -134,6 +176,13 @@ const profileFieldMap = {
   email: {
     input: elements.profileEmail,
     err: document.getElementById('err-profile-email'),
+  },
+};
+
+const createGroupFieldMap = {
+  name: {
+    input: elements.createGroupName,
+    err: document.getElementById('err-create-group-name'),
   },
 };
 
@@ -194,15 +243,21 @@ function setAuthMode(mode, { focusField = false } = {}) {
 
 function setSidebarTab(tab) {
   const isFriends = tab === 'friends';
+  const isGroups = tab === 'groups';
+  const isRequests = tab === 'requests';
   state.activeSidebarTab = tab;
 
   elements.tabFriends.classList.toggle('is-active', isFriends);
   elements.tabFriends.setAttribute('aria-selected', String(isFriends));
   elements.panelFriends.hidden = !isFriends;
 
-  elements.tabRequests.classList.toggle('is-active', !isFriends);
-  elements.tabRequests.setAttribute('aria-selected', String(!isFriends));
-  elements.panelRequests.hidden = isFriends;
+  elements.tabGroups.classList.toggle('is-active', isGroups);
+  elements.tabGroups.setAttribute('aria-selected', String(isGroups));
+  elements.panelGroups.hidden = !isGroups;
+
+  elements.tabRequests.classList.toggle('is-active', isRequests);
+  elements.tabRequests.setAttribute('aria-selected', String(isRequests));
+  elements.panelRequests.hidden = !isRequests;
 }
 
 function stopPolling() {
@@ -227,7 +282,11 @@ function showGuestState() {
   stopPolling();
   state.user = null;
   state.overview = { incoming: [], outgoing: [], friends: [] };
+  state.groups = [];
   state.activeFriendId = null;
+  state.activeGroupId = null;
+  state.activeGroup = null;
+  state.activeGroupDetail = null;
   state.renderedMessageIds.clear();
   state.outgoingReceiptEls.clear();
   state.lastMessageId = 0;
@@ -243,6 +302,8 @@ function showGuestState() {
   elements.headerUserName.hidden = false;
   elements.headerProfileBtn.hidden = true;
   elements.profileModal.hidden = true;
+  elements.createGroupModal.hidden = true;
+  elements.groupInfoModal.hidden = true;
 }
 
 function formatCreatedAt(isoString) {
@@ -269,6 +330,15 @@ function getInitials(firstName = '', lastName = '') {
   return (a + b) || '?';
 }
 
+function getGroupInitials(name = '') {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return (words[0].charAt(0) + words[1].charAt(0)).toUpperCase();
+  }
+  const single = words[0] || '';
+  return single.slice(0, 2).toUpperCase() || 'GR';
+}
+
 function showAuthenticatedState(user, subtitleText) {
   state.user = user;
   const displayName = user.fullName || `${user.firstName} ${user.lastName}`.trim();
@@ -286,6 +356,8 @@ function showAuthenticatedState(user, subtitleText) {
     elements.headerUserName.hidden = false;
     elements.headerProfileBtn.hidden = true;
     elements.profileModal.hidden = true;
+    elements.createGroupModal.hidden = true;
+    elements.groupInfoModal.hidden = true;
     elements.workspaceView.hidden = true;
     elements.welcomeView.hidden = false;
 
@@ -644,6 +716,8 @@ async function handleLogout() {
     elements.chatActive.hidden = true;
     elements.chatEmptyState.hidden = false;
     elements.workspaceShell.classList.remove('has-active-chat');
+    closeCreateGroupModal();
+    closeGroupInfoModal();
     setAuthMode('login');
     showGuestState();
   }
@@ -1067,6 +1141,8 @@ async function loadMessages(friendId, { incremental = false } = {}) {
 }
 
 function openChatWithFriend(friend) {
+  state.activeGroupId = null;
+  state.activeGroup = null;
   state.activeFriendId = friend.id;
   state.renderedMessageIds.clear();
   state.outgoingReceiptEls.clear();
@@ -1076,30 +1152,722 @@ function openChatWithFriend(friend) {
   elements.chatActive.hidden = false;
   elements.workspaceShell.classList.add('has-active-chat');
 
+  elements.chatPeerAvatar.classList.remove('is-group');
   elements.chatPeerAvatar.textContent = getInitials(friend.firstName, friend.lastName);
   elements.chatPeerName.textContent = friend.fullName;
   elements.chatPeerHandle.textContent = `@${friend.username}`;
+  elements.chatStatusPill.textContent = 'CONNECTED';
+  elements.groupInfoBtn.hidden = true;
+  elements.chatRestrictionBanner.hidden = true;
+  elements.bannerAllowMessagingBtn.hidden = true;
+  elements.chatLockedBar.hidden = true;
+  elements.chatComposeForm.hidden = false;
   elements.chatInput.placeholder = `Message @${friend.username}…`;
 
   renderOverview();
+  renderGroups();
   loadMessages(friend.id, { incremental: false });
   startMessagePolling();
   elements.chatInput.focus();
 }
 
+function showGroupInfoFeedback(message) {
+  clearTimeout(state.groupFeedbackTimer);
+  elements.groupInfoFeedback.textContent = message;
+  elements.groupInfoFeedback.hidden = false;
+  state.groupFeedbackTimer = setTimeout(() => {
+    elements.groupInfoFeedback.hidden = true;
+    elements.groupInfoFeedback.textContent = '';
+  }, 3500);
+}
+
+function handleRemovedFromActiveGroup(message) {
+  const wasActive = Boolean(state.activeGroupId);
+  state.activeGroupId = null;
+  state.activeGroup = null;
+  state.activeGroupDetail = null;
+  state.renderedMessageIds.clear();
+  state.outgoingReceiptEls.clear();
+  state.lastMessageId = 0;
+  clearInterval(state.messageTimer);
+  state.messageTimer = null;
+
+  closeGroupInfoModal();
+  if (wasActive) {
+    elements.chatActive.hidden = true;
+    elements.chatEmptyState.hidden = false;
+    elements.workspaceShell.classList.remove('has-active-chat');
+    if (message) showWorkspaceFeedback(message);
+  }
+  renderGroups();
+}
+
+function renderGroups() {
+  const groups = state.groups || [];
+  elements.groupsCount.textContent = String(groups.length);
+  elements.groupsList.textContent = '';
+  elements.groupsEmpty.hidden = groups.length > 0;
+
+  for (const group of groups) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `friend-item${state.activeGroupId === group.id ? ' is-selected' : ''}`;
+    btn.addEventListener('click', () => openChatWithGroup(group));
+
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar-circle is-group';
+    avatar.textContent = getGroupInitials(group.name);
+
+    const meta = document.createElement('div');
+    meta.className = 'friend-meta';
+
+    const top = document.createElement('div');
+    top.className = 'friend-top';
+
+    const name = document.createElement('span');
+    name.className = 'friend-name';
+    name.textContent = group.name;
+
+    const time = document.createElement('span');
+    time.className = 'friend-time';
+    time.textContent = formatShortTime(group.lastMessageAt || group.createdAt);
+
+    top.append(name, time);
+
+    const preview = document.createElement('p');
+    preview.className = 'friend-preview';
+    const previewText = document.createElement('span');
+    previewText.className = 'friend-preview-text';
+
+    if (group.lastMessage) {
+      const senderPrefix =
+        group.lastMessageSenderId === state.user?.id
+          ? 'You'
+          : `@${group.lastMessageSenderUsername}`;
+      previewText.textContent = `${senderPrefix}: ${group.lastMessage}`;
+    } else {
+      const participantLabel = `${group.memberCount} participant${group.memberCount === 1 ? '' : 's'}`;
+      const lockSuffix = group.messagingAllowed ? '' : ' · Admins only';
+      previewText.textContent = `${participantLabel}${lockSuffix}`;
+    }
+
+    preview.appendChild(previewText);
+    meta.append(top, preview);
+    btn.append(avatar, meta);
+    elements.groupsList.appendChild(btn);
+  }
+}
+
+async function loadGroups() {
+  if (!state.user?.username) return;
+  const { ok, status, data } = await apiRequest('/api/groups', { method: 'GET' });
+  if (status === 401) {
+    showGuestState();
+    return;
+  }
+  if (!ok || !data) return;
+
+  state.groups = data.groups || [];
+  renderGroups();
+
+  if (state.activeGroupId) {
+    const updated = state.groups.find((g) => g.id === state.activeGroupId);
+    if (!updated) {
+      handleRemovedFromActiveGroup('You are no longer a participant in that group.');
+      return;
+    }
+    state.activeGroup = updated;
+    syncActiveGroupHeaderAndComposer();
+    if (!elements.groupInfoModal.hidden) {
+      loadGroupDetail(state.activeGroupId);
+    }
+  }
+}
+
+function syncActiveGroupHeaderAndComposer() {
+  const group = state.activeGroup;
+  if (!group) return;
+
+  const isAdmin = group.myRole === 'ADMIN';
+  const participantLabel = `${group.memberCount} participant${group.memberCount === 1 ? '' : 's'}`;
+
+  elements.chatPeerAvatar.classList.add('is-group');
+  elements.chatPeerAvatar.textContent = getGroupInitials(group.name);
+  elements.chatPeerName.textContent = group.name;
+  elements.chatPeerHandle.textContent = `${participantLabel} · ${isAdmin ? 'Admin' : 'Participant'}`;
+  elements.chatStatusPill.textContent = group.messagingAllowed ? 'EVERYONE' : 'ADMINS ONLY';
+  elements.groupInfoBtn.hidden = false;
+
+  if (group.messagingAllowed) {
+    elements.chatRestrictionBanner.hidden = true;
+    elements.bannerAllowMessagingBtn.hidden = true;
+    elements.chatLockedBar.hidden = true;
+    elements.chatComposeForm.hidden = false;
+    elements.chatInput.placeholder = `Message ${group.name}…`;
+  } else if (isAdmin) {
+    elements.chatRestrictionBanner.hidden = false;
+    elements.chatRestrictionText.textContent =
+      'Messaging restricted · Only admins can send messages.';
+    elements.bannerAllowMessagingBtn.hidden = false;
+    elements.chatLockedBar.hidden = true;
+    elements.chatComposeForm.hidden = false;
+    elements.chatInput.placeholder = `Message ${group.name} (admins only)…`;
+  } else {
+    elements.chatRestrictionBanner.hidden = true;
+    elements.bannerAllowMessagingBtn.hidden = true;
+    elements.chatComposeForm.hidden = true;
+    elements.chatLockedBar.hidden = false;
+    elements.chatLockedText.textContent = 'Only group admins can send messages right now.';
+  }
+}
+
+function appendGroupMessageElement(msg) {
+  if (state.renderedMessageIds.has(msg.id)) return false;
+  state.renderedMessageIds.add(msg.id);
+  if (msg.id > state.lastMessageId) state.lastMessageId = msg.id;
+
+  const emptyBanner = elements.chatMessages.querySelector('.chat-day-empty');
+  if (emptyBanner) emptyBanner.remove();
+
+  const isMine = msg.senderId === state.user?.id;
+  const row = document.createElement('div');
+  row.className = `msg-row ${isMine ? 'is-mine' : 'is-theirs'}`;
+
+  const bubble = document.createElement('div');
+  if (isMine) {
+    bubble.className = 'msg-bubble';
+    bubble.textContent = msg.content;
+  } else {
+    bubble.className = 'msg-bubble has-sender';
+    const senderLine = document.createElement('div');
+    senderLine.className = 'msg-sender-line';
+
+    const senderName = document.createElement('span');
+    senderName.className = 'msg-sender-name';
+    senderName.textContent = msg.senderFullName;
+
+    const senderHandle = document.createElement('span');
+    senderHandle.className = 'msg-sender-handle';
+    senderHandle.textContent = `@${msg.senderUsername}`;
+
+    senderLine.append(senderName, senderHandle);
+    if (msg.senderRole === 'ADMIN') {
+      const adminTag = document.createElement('span');
+      adminTag.className = 'role-tag';
+      adminTag.textContent = 'ADMIN';
+      senderLine.appendChild(adminTag);
+    }
+
+    const msgText = document.createElement('div');
+    msgText.className = 'msg-text';
+    msgText.textContent = msg.content;
+
+    bubble.append(senderLine, msgText);
+  }
+
+  const metaRow = document.createElement('div');
+  metaRow.className = 'msg-meta-row';
+
+  const time = document.createElement('span');
+  time.className = 'msg-time';
+  time.textContent = formatShortTime(msg.createdAt);
+  metaRow.appendChild(time);
+
+  row.append(bubble, metaRow);
+  elements.chatMessages.appendChild(row);
+  return true;
+}
+
+async function loadGroupMessages(groupId, { incremental = false } = {}) {
+  if (!groupId || state.activeGroupId !== groupId) return;
+
+  const query =
+    incremental && state.lastMessageId > 0 ? `?afterId=${state.lastMessageId}` : '';
+  const { ok, status, data } = await apiRequest(
+    `/api/groups/${groupId}/messages${query}`,
+    { method: 'GET' }
+  );
+
+  if (status === 401) {
+    showGuestState();
+    return;
+  }
+  if (state.activeGroupId !== groupId) return;
+  if (status === 403 || status === 404) {
+    handleRemovedFromActiveGroup(data?.error || 'You are no longer a participant in that group.');
+    loadGroups();
+    return;
+  }
+  if (!ok || !data) return;
+
+  if (state.activeGroup) {
+    state.activeGroup = {
+      ...state.activeGroup,
+      messagingAllowed: data.messagingAllowed,
+      myRole: data.myRole,
+      memberCount: data.memberCount,
+    };
+    syncActiveGroupHeaderAndComposer();
+  }
+
+  const messages = data.messages || [];
+  const shouldScroll = !incremental || isNearBottom(elements.chatMessages);
+
+  if (!incremental) {
+    elements.chatMessages.textContent = '';
+    state.renderedMessageIds.clear();
+    state.outgoingReceiptEls.clear();
+    state.lastMessageId = 0;
+
+    if (messages.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'chat-day-empty';
+      empty.textContent = 'Group created. Start the conversation below.';
+      elements.chatMessages.appendChild(empty);
+      return;
+    }
+  }
+
+  let added = false;
+  for (const msg of messages) {
+    if (appendGroupMessageElement(msg)) added = true;
+  }
+
+  if (added && shouldScroll) {
+    scrollChatToBottom();
+  }
+}
+
+function openChatWithGroup(group) {
+  state.activeFriendId = null;
+  state.activeGroupId = group.id;
+  state.activeGroup = { ...group };
+  state.renderedMessageIds.clear();
+  state.outgoingReceiptEls.clear();
+  state.lastMessageId = 0;
+
+  elements.chatEmptyState.hidden = true;
+  elements.chatActive.hidden = false;
+  elements.workspaceShell.classList.add('has-active-chat');
+
+  syncActiveGroupHeaderAndComposer();
+  renderOverview();
+  renderGroups();
+  loadGroupMessages(group.id, { incremental: false });
+  startMessagePolling();
+  if (!elements.chatComposeForm.hidden) {
+    elements.chatInput.focus();
+  }
+}
+
 function closeActiveChatMobile() {
   state.activeFriendId = null;
+  state.activeGroupId = null;
+  state.activeGroup = null;
   clearInterval(state.messageTimer);
   state.messageTimer = null;
   elements.workspaceShell.classList.remove('has-active-chat');
   renderOverview();
+  renderGroups();
+}
+
+function updateCreateGroupSelectedCount() {
+  const checked = elements.createGroupFriendsList.querySelectorAll(
+    'input[type="checkbox"]:checked'
+  ).length;
+  elements.createGroupSelectedCount.textContent = `${checked} selected`;
+}
+
+async function openCreateGroupModal() {
+  clearFormFeedback(createGroupFieldMap, elements.createGroupAlert);
+  elements.createGroupForm.reset();
+  elements.createGroupFriendsList.textContent = '';
+
+  if (state.overview.friends.length === 0) {
+    await loadOverview();
+  }
+
+  const friends = state.overview.friends || [];
+  elements.createGroupFriendsEmpty.hidden = friends.length > 0;
+
+  for (const item of friends) {
+    const friend = item.friend;
+    const label = document.createElement('label');
+    label.className = 'picker-item';
+
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.className = 'picker-check';
+    checkbox.value = String(friend.id);
+    checkbox.addEventListener('change', updateCreateGroupSelectedCount);
+
+    const info = document.createElement('div');
+    info.className = 'person-info';
+
+    const name = document.createElement('p');
+    name.className = 'person-name';
+    name.textContent = friend.fullName;
+
+    const handle = document.createElement('p');
+    handle.className = 'person-handle';
+    handle.textContent = `@${friend.username}`;
+
+    info.append(name, handle);
+    label.append(checkbox, info);
+    elements.createGroupFriendsList.appendChild(label);
+  }
+
+  updateCreateGroupSelectedCount();
+  elements.createGroupModal.hidden = false;
+  elements.createGroupName.focus();
+}
+
+function closeCreateGroupModal() {
+  elements.createGroupModal.hidden = true;
+  clearFormFeedback(createGroupFieldMap, elements.createGroupAlert);
+}
+
+async function handleCreateGroupSubmit(event) {
+  event.preventDefault();
+  clearFormFeedback(createGroupFieldMap, elements.createGroupAlert);
+
+  const name = elements.createGroupName.value.trim().replace(/\s+/g, ' ');
+  if (!name) {
+    applyFieldErrors(createGroupFieldMap, { name: 'Group name is required.' });
+    elements.createGroupName.focus();
+    return;
+  }
+  if (name.length > 80) {
+    applyFieldErrors(createGroupFieldMap, { name: 'Group name must be 80 characters or fewer.' });
+    elements.createGroupName.focus();
+    return;
+  }
+
+  const memberIds = Array.from(
+    elements.createGroupFriendsList.querySelectorAll('input[type="checkbox"]:checked')
+  ).map((input) => Number(input.value));
+
+  setSubmitting(elements.createGroupSubmitBtn, true, 'Create group', 'Creating…');
+  try {
+    const { ok, status, data } = await apiRequest('/api/groups', {
+      method: 'POST',
+      body: JSON.stringify({ name, memberIds }),
+    });
+
+    if (status === 401) {
+      closeCreateGroupModal();
+      showGuestState();
+      return;
+    }
+
+    if (!ok || !data?.group) {
+      if (data?.errors) applyFieldErrors(createGroupFieldMap, data.errors);
+      showAlert(elements.createGroupAlert, data?.error || 'Could not create group.');
+      return;
+    }
+
+    closeCreateGroupModal();
+    setSidebarTab('groups');
+    await loadGroups();
+    openChatWithGroup(data.group);
+    showWorkspaceFeedback(`Group "${data.group.name}" created. You are the admin.`);
+  } catch {
+    showAlert(elements.createGroupAlert, 'Network error. Please try again.');
+  } finally {
+    setSubmitting(elements.createGroupSubmitBtn, false, 'Create group', 'Creating…');
+  }
+}
+
+function closeGroupInfoModal() {
+  elements.groupInfoModal.hidden = true;
+  elements.groupInfoAlert.hidden = true;
+  elements.groupInfoAlert.textContent = '';
+  elements.groupInfoFeedback.hidden = true;
+  elements.groupInfoFeedback.textContent = '';
+  state.activeGroupDetail = null;
+}
+
+function applyUpdatedGroupDetail(detail) {
+  state.activeGroupDetail = detail;
+  if (state.activeGroupId === detail.id) {
+    state.activeGroup = {
+      ...(state.activeGroup || {}),
+      id: detail.id,
+      name: detail.name,
+      createdById: detail.createdById,
+      messagingAllowed: detail.messagingAllowed,
+      myRole: detail.myRole,
+      memberCount: detail.memberCount,
+    };
+    syncActiveGroupHeaderAndComposer();
+  }
+  renderGroupInfoModal(detail);
+  loadGroups();
+}
+
+function renderGroupInfoModal(detail) {
+  const isAdmin = detail.myRole === 'ADMIN';
+  elements.groupInfoRoleTag.textContent = isAdmin ? 'GROUP · ADMIN' : 'GROUP · PARTICIPANT';
+  elements.groupInfoTitle.textContent = detail.name;
+  elements.groupMembersCount.textContent = String(detail.memberCount);
+
+  elements.groupMessagingStatusText.textContent = detail.messagingAllowed
+    ? 'All participants can send messages.'
+    : 'Messaging is restricted to admins only.';
+
+  elements.groupToggleMessagingBtn.hidden = !isAdmin;
+  elements.groupToggleMessagingBtn.textContent = detail.messagingAllowed
+    ? 'Revoke messaging'
+    : 'Allow messaging';
+
+  // Add friends section (admin only)
+  elements.groupAddSection.hidden = !isAdmin;
+  elements.groupAddFriendsList.textContent = '';
+  if (isAdmin) {
+    const existingMemberIds = new Set((detail.members || []).map((m) => m.userId));
+    const availableFriends = (state.overview.friends || [])
+      .map((item) => item.friend)
+      .filter((friend) => !existingMemberIds.has(friend.id));
+
+    elements.groupAddFriendsEmpty.hidden = availableFriends.length > 0;
+    for (const friend of availableFriends) {
+      const row = createPersonRow(friend, [
+        createActionBtn('Add', 'btn-primary', () => addFriendToGroup(detail.id, friend)),
+      ]);
+      elements.groupAddFriendsList.appendChild(row);
+    }
+  }
+
+  // Participants list
+  elements.groupMembersList.textContent = '';
+  for (const member of detail.members || []) {
+    const badgesAndActions = [];
+    if (member.creator) {
+      const creatorBadge = document.createElement('span');
+      creatorBadge.className = 'role-tag role-tag-admin';
+      creatorBadge.textContent = 'CREATOR · ADMIN';
+      badgesAndActions.push(creatorBadge);
+    } else if (member.role === 'ADMIN') {
+      const adminBadge = document.createElement('span');
+      adminBadge.className = 'role-tag role-tag-admin';
+      adminBadge.textContent = 'ADMIN';
+      badgesAndActions.push(adminBadge);
+    }
+
+    if (member.userId === state.user?.id) {
+      const youTag = document.createElement('span');
+      youTag.className = 'muted-tag';
+      youTag.textContent = 'You';
+      badgesAndActions.push(youTag);
+    } else if (isAdmin) {
+      if (member.role !== 'ADMIN') {
+        badgesAndActions.push(
+          createActionBtn('Make admin', 'btn-outline', () =>
+            promoteGroupMember(detail.id, member)
+          )
+        );
+      }
+      if (!member.creator) {
+        badgesAndActions.push(
+          createActionBtn('Remove', 'btn-outline', () =>
+            removeGroupMember(detail.id, member)
+          )
+        );
+      }
+    }
+
+    const row = createPersonRow(member, badgesAndActions);
+    elements.groupMembersList.appendChild(row);
+  }
+}
+
+async function loadGroupDetail(groupId) {
+  if (!groupId) return;
+  const { ok, status, data } = await apiRequest(`/api/groups/${groupId}`, { method: 'GET' });
+  if (status === 401) {
+    closeGroupInfoModal();
+    showGuestState();
+    return;
+  }
+  if (status === 403 || status === 404) {
+    handleRemovedFromActiveGroup(data?.error || 'You are no longer a participant in that group.');
+    loadGroups();
+    return;
+  }
+  if (!ok || !data?.group) {
+    showAlert(elements.groupInfoAlert, data?.error || 'Could not load group details.');
+    return;
+  }
+  state.activeGroupDetail = data.group;
+  renderGroupInfoModal(data.group);
+}
+
+async function openGroupInfoModal() {
+  if (!state.activeGroupId) return;
+  elements.groupInfoAlert.hidden = true;
+  elements.groupInfoAlert.textContent = '';
+  elements.groupInfoFeedback.hidden = true;
+  elements.groupInfoFeedback.textContent = '';
+  elements.groupInfoModal.hidden = false;
+  await Promise.all([loadOverview(), loadGroupDetail(state.activeGroupId)]);
+}
+
+async function handleToggleGroupMessaging(groupId, nextAllowed) {
+  if (!groupId) return;
+  elements.groupInfoAlert.hidden = true;
+  elements.groupToggleMessagingBtn.disabled = true;
+  elements.bannerAllowMessagingBtn.disabled = true;
+  try {
+    const { ok, status, data } = await apiRequest(`/api/groups/${groupId}/messaging`, {
+      method: 'PUT',
+      body: JSON.stringify({ messagingAllowed: nextAllowed }),
+    });
+    if (status === 401) {
+      closeGroupInfoModal();
+      showGuestState();
+      return;
+    }
+    if (!ok || !data?.group) {
+      const msg = data?.error || 'Could not update messaging setting.';
+      if (!elements.groupInfoModal.hidden) showAlert(elements.groupInfoAlert, msg);
+      else showWorkspaceFeedback(msg);
+      return;
+    }
+
+    const statusMsg = data.group.messagingAllowed
+      ? 'Messaging enabled for all participants.'
+      : 'Messaging restricted to admins only.';
+    if (!elements.groupInfoModal.hidden) {
+      showGroupInfoFeedback(statusMsg);
+    } else {
+      showWorkspaceFeedback(statusMsg);
+    }
+    applyUpdatedGroupDetail(data.group);
+  } catch {
+    const msg = 'Network error while updating messaging setting.';
+    if (!elements.groupInfoModal.hidden) showAlert(elements.groupInfoAlert, msg);
+    else showWorkspaceFeedback(msg);
+  } finally {
+    elements.groupToggleMessagingBtn.disabled = false;
+    elements.bannerAllowMessagingBtn.disabled = false;
+  }
+}
+
+async function addFriendToGroup(groupId, friend) {
+  elements.groupInfoAlert.hidden = true;
+  try {
+    const { ok, status, data } = await apiRequest(`/api/groups/${groupId}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ userIds: [friend.id] }),
+    });
+    if (status === 401) {
+      closeGroupInfoModal();
+      showGuestState();
+      return;
+    }
+    if (!ok || !data?.group) {
+      showAlert(elements.groupInfoAlert, data?.error || 'Could not add participant.');
+      return;
+    }
+    showGroupInfoFeedback(`Added @${friend.username} to the group.`);
+    applyUpdatedGroupDetail(data.group);
+  } catch {
+    showAlert(elements.groupInfoAlert, 'Network error while adding participant.');
+  }
+}
+
+async function promoteGroupMember(groupId, member) {
+  elements.groupInfoAlert.hidden = true;
+  try {
+    const { ok, status, data } = await apiRequest(
+      `/api/groups/${groupId}/members/${member.userId}/promote`,
+      { method: 'POST' }
+    );
+    if (status === 401) {
+      closeGroupInfoModal();
+      showGuestState();
+      return;
+    }
+    if (!ok || !data?.group) {
+      showAlert(elements.groupInfoAlert, data?.error || 'Could not make participant admin.');
+      return;
+    }
+    showGroupInfoFeedback(`@${member.username} is now an admin.`);
+    applyUpdatedGroupDetail(data.group);
+  } catch {
+    showAlert(elements.groupInfoAlert, 'Network error while promoting participant.');
+  }
+}
+
+async function removeGroupMember(groupId, member) {
+  elements.groupInfoAlert.hidden = true;
+  try {
+    const { ok, status, data } = await apiRequest(
+      `/api/groups/${groupId}/members/${member.userId}`,
+      { method: 'DELETE' }
+    );
+    if (status === 401) {
+      closeGroupInfoModal();
+      showGuestState();
+      return;
+    }
+    if (!ok || !data?.group) {
+      showAlert(elements.groupInfoAlert, data?.error || 'Could not remove participant.');
+      return;
+    }
+    showGroupInfoFeedback(`Removed @${member.username} from the group.`);
+    applyUpdatedGroupDetail(data.group);
+  } catch {
+    showAlert(elements.groupInfoAlert, 'Network error while removing participant.');
+  }
 }
 
 async function handleSendMessage(event) {
   event.preventDefault();
-  const friendId = state.activeFriendId;
   const content = elements.chatInput.value.trim();
-  if (!friendId || !content) return;
+  if (!content) return;
+
+  if (state.activeGroupId) {
+    const groupId = state.activeGroupId;
+    elements.chatSendBtn.disabled = true;
+    try {
+      const { ok, status, data } = await apiRequest(`/api/groups/${groupId}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      });
+
+      if (status === 401) {
+        showGuestState();
+        return;
+      }
+      if (!ok || !data?.message) {
+        showWorkspaceFeedback(data?.error || 'Could not send group message.');
+        if (status === 403 || status === 404) {
+          loadGroupMessages(groupId, { incremental: true });
+          loadGroups();
+        }
+        return;
+      }
+
+      elements.chatInput.value = '';
+      if (state.activeGroupId === groupId) {
+        appendGroupMessageElement(data.message);
+        scrollChatToBottom();
+      }
+      loadGroups();
+    } catch {
+      showWorkspaceFeedback('Network error while sending message.');
+    } finally {
+      elements.chatSendBtn.disabled = false;
+      if (!elements.chatComposeForm.hidden) {
+        elements.chatInput.focus();
+      }
+    }
+    return;
+  }
+
+  const friendId = state.activeFriendId;
+  if (!friendId) return;
 
   elements.chatSendBtn.disabled = true;
   try {
@@ -1134,9 +1902,11 @@ async function handleSendMessage(event) {
 function startWorkspacePolling() {
   stopPolling();
   loadOverview();
+  loadGroups();
   state.overviewTimer = setInterval(() => {
     if (document.visibilityState === 'visible' && state.user?.username) {
       loadOverview();
+      loadGroups();
     }
   }, 3000);
 }
@@ -1144,7 +1914,10 @@ function startWorkspacePolling() {
 function startMessagePolling() {
   clearInterval(state.messageTimer);
   state.messageTimer = setInterval(() => {
-    if (document.visibilityState === 'visible' && state.activeFriendId) {
+    if (document.visibilityState !== 'visible') return;
+    if (state.activeGroupId) {
+      loadGroupMessages(state.activeGroupId, { incremental: true });
+    } else if (state.activeFriendId) {
       loadMessages(state.activeFriendId, { incremental: true });
     }
   }, 1200);
@@ -1193,14 +1966,51 @@ async function init() {
     }
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !elements.profileModal.hidden) {
-      closeProfileModal();
+    if (event.key === 'Escape') {
+      if (!elements.groupInfoModal.hidden) {
+        closeGroupInfoModal();
+      } else if (!elements.createGroupModal.hidden) {
+        closeCreateGroupModal();
+      } else if (!elements.profileModal.hidden) {
+        closeProfileModal();
+      }
     }
   });
   elements.profileForm.addEventListener('submit', handleProfileSubmit);
 
   elements.tabFriends.addEventListener('click', () => setSidebarTab('friends'));
+  elements.tabGroups.addEventListener('click', () => setSidebarTab('groups'));
   elements.tabRequests.addEventListener('click', () => setSidebarTab('requests'));
+  elements.newGroupBtn.addEventListener('click', openCreateGroupModal);
+  elements.emptyNewGroupBtn.addEventListener('click', openCreateGroupModal);
+  elements.createGroupCloseBtn.addEventListener('click', closeCreateGroupModal);
+  elements.createGroupCancelBtn.addEventListener('click', closeCreateGroupModal);
+  elements.createGroupModal.addEventListener('click', (event) => {
+    if (event.target === elements.createGroupModal) {
+      closeCreateGroupModal();
+    }
+  });
+  elements.createGroupForm.addEventListener('submit', handleCreateGroupSubmit);
+
+  elements.groupInfoBtn.addEventListener('click', openGroupInfoModal);
+  elements.groupInfoCloseBtn.addEventListener('click', closeGroupInfoModal);
+  elements.groupInfoModal.addEventListener('click', (event) => {
+    if (event.target === elements.groupInfoModal) {
+      closeGroupInfoModal();
+    }
+  });
+  elements.groupToggleMessagingBtn.addEventListener('click', () => {
+    if (!state.activeGroupDetail) return;
+    handleToggleGroupMessaging(
+      state.activeGroupDetail.id,
+      !state.activeGroupDetail.messagingAllowed
+    );
+  });
+  elements.bannerAllowMessagingBtn.addEventListener('click', () => {
+    if (!state.activeGroupId) return;
+    handleToggleGroupMessaging(state.activeGroupId, true);
+  });
+
   elements.friendSearchInput.addEventListener('input', () => {
     clearTimeout(state.searchTimer);
     elements.friendSearchClear.hidden = elements.friendSearchInput.value.length === 0;
@@ -1213,7 +2023,10 @@ async function init() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && state.user?.username) {
       loadOverview();
-      if (state.activeFriendId) {
+      loadGroups();
+      if (state.activeGroupId) {
+        loadGroupMessages(state.activeGroupId, { incremental: true });
+      } else if (state.activeFriendId) {
         loadMessages(state.activeFriendId, { incremental: true });
         markConversationRead(state.activeFriendId);
       }
@@ -1225,6 +2038,7 @@ async function init() {
   wireClearOnInput(loginFieldMap, elements.loginAlert);
   wireClearOnInput(usernameFieldMap, elements.usernameAlert);
   wireClearOnInput(profileFieldMap, elements.profileAlert);
+  wireClearOnInput(createGroupFieldMap, elements.createGroupAlert);
   updateStrengthMeter();
 
   try {

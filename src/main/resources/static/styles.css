@@ -1073,6 +1073,29 @@ a:focus-visible {
   background: var(--bg-surface);
 }
 
+.sidebar-tabs-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.sidebar-tabs-three .sidebar-tab {
+  padding: 7px 6px;
+  font-size: 0.8125rem;
+  gap: 5px;
+}
+
+.groups-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 8px;
+}
+
+.empty-cta-btn {
+  margin-top: 12px;
+}
+
 .sidebar-tab {
   appearance: none;
   border: 1px solid rgba(10, 10, 10, 0.14);
@@ -1168,6 +1191,10 @@ a:focus-visible {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.avatar-circle.is-group {
+  border-radius: 11px;
 }
 
 .friend-meta {
@@ -1338,6 +1365,13 @@ a:focus-visible {
   color: var(--ink-muted);
 }
 
+.chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .connected-pill {
   font-family: var(--font-mono);
   font-size: 0.6875rem;
@@ -1403,6 +1437,56 @@ a:focus-visible {
   color: var(--ink-primary);
   border: 1px solid var(--border-subtle);
   border-bottom-left-radius: 4px;
+}
+
+.msg-bubble.has-sender {
+  white-space: normal;
+}
+
+.msg-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.msg-sender-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.msg-sender-name {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.msg-sender-handle {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--ink-muted);
+}
+
+.chat-restriction-banner {
+  padding: 9px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.8125rem;
+  color: var(--ink-secondary);
+}
+
+.chat-locked-bar {
+  padding: 14px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  color: var(--ink-secondary);
 }
 
 .msg-meta-row {
@@ -1494,6 +1578,109 @@ a:focus-visible {
   box-shadow: var(--shadow-card);
 }
 
+.modal-card-wide {
+  max-width: 540px;
+}
+
+.modal-card-scrollable {
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.group-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 2px;
+}
+
+.group-section-box {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-canvas);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.section-caption-tight {
+  padding: 0;
+}
+
+.group-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.group-setting-copy {
+  margin: 4px 0 0;
+  font-size: 0.84375rem;
+  color: var(--ink-secondary);
+}
+
+.picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.picker-list,
+.group-roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.picker-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.picker-item:hover {
+  border-color: var(--border-strong);
+}
+
+.picker-check {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ink-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.role-tag {
+  font-family: var(--font-mono);
+  font-size: 0.65625rem;
+  letter-spacing: 0.06em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.role-tag-admin {
+  background: var(--ink-primary);
+  border-color: var(--ink-primary);
+  color: var(--bg-surface);
+}
+
 .modal-header {
   display: flex;
   align-items: flex-start;
@@ -1581,7 +1768,14 @@ a:focus-visible {
 
   .brand-tag,
   .user-pill,
-  .connected-pill {
+  .chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.connected-pill {
     display: none;
   }
 
@@ -1597,6 +1791,11 @@ a:focus-visible {
   .setup-actions {
     flex-direction: column-reverse;
     align-items: stretch;
+  }
+
+  .person-row,
+  .group-setting-row {
+    flex-wrap: wrap;
   }
 
   .msg-row {
