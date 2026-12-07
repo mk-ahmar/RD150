@@ -1,10 +1,12 @@
 package com.rd150.webapp.controller;
 
+import com.rd150.webapp.dto.ChangePasswordRequest;
 import com.rd150.webapp.dto.SetUsernameRequest;
 import com.rd150.webapp.dto.UpdateProfileRequest;
 import com.rd150.webapp.dto.UserResponse;
 import com.rd150.webapp.dto.UserSearchResult;
 import com.rd150.webapp.model.UserAccount;
+import com.rd150.webapp.service.AuthService;
 import com.rd150.webapp.service.CurrentUserResolver;
 import com.rd150.webapp.service.FriendService;
 import com.rd150.webapp.service.UserService;
@@ -29,15 +31,18 @@ public class UserController {
     private final CurrentUserResolver currentUserResolver;
     private final UserService userService;
     private final FriendService friendService;
+    private final AuthService authService;
 
     public UserController(
         CurrentUserResolver currentUserResolver,
         UserService userService,
-        FriendService friendService
+        FriendService friendService,
+        AuthService authService
     ) {
         this.currentUserResolver = currentUserResolver;
         this.userService = userService;
         this.friendService = friendService;
+        this.authService = authService;
     }
 
     @PostMapping("/username")
@@ -64,6 +69,20 @@ public class UserController {
             .ok()
             .header(HttpHeaders.CACHE_CONTROL, "no-store")
             .body(Map.of("user", updated));
+    }
+
+    @PutMapping("/password")
+    public ResponseEntity<Map<String, Object>> changePassword(
+        @Valid @RequestBody ChangePasswordRequest request,
+        HttpServletRequest servletRequest
+    ) {
+        UserAccount currentUser = currentUserResolver.requireAuthenticated(servletRequest);
+        String currentToken = currentUserResolver.extractSessionToken(servletRequest).orElse(null);
+        authService.changePassword(currentUser, currentToken, request);
+        return ResponseEntity
+            .ok()
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .body(Map.of("ok", true));
     }
 
     @GetMapping("/search")

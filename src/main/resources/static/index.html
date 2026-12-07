@@ -2,12 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>MONO — Account &amp; Chat</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
-  <body data-auth-state="loading">
+  <body data-auth-state="loading" data-view="loading">
     <div class="page-shell">
       <header class="site-header">
         <div class="container header-inner">
@@ -281,6 +281,14 @@
                   </div>
 
                   <div
+                    id="login-success"
+                    class="workspace-feedback"
+                    role="status"
+                    aria-live="polite"
+                    hidden
+                  ></div>
+
+                  <div
                     id="login-alert"
                     class="alert-banner"
                     role="alert"
@@ -305,7 +313,16 @@
                     </div>
 
                     <div class="field">
-                      <label for="login-password" class="field-label">Password</label>
+                      <div class="field-label-row">
+                        <label for="login-password" class="field-label">Password</label>
+                        <button
+                          type="button"
+                          class="inline-link inline-link-sm"
+                          id="forgot-password-btn"
+                        >
+                          Forgot password?
+                        </button>
+                      </div>
                       <div class="password-wrap">
                         <input
                           id="login-password"
@@ -355,6 +372,190 @@
                       Create an account
                     </button>
                   </p>
+                </div>
+
+                <!-- Forgot Password Panel -->
+                <div id="panel-forgot" class="auth-panel" hidden>
+                  <!-- Step 1: Email Only -->
+                  <div id="forgot-email-step">
+                    <div class="panel-header">
+                      <h2 class="panel-title">Forgot password</h2>
+                      <p class="panel-subtitle">Enter your registered email ID to continue.</p>
+                    </div>
+
+                    <div
+                      id="forgot-email-alert"
+                      class="alert-banner"
+                      role="alert"
+                      aria-live="polite"
+                      hidden
+                    ></div>
+
+                    <form id="forgot-email-form" class="auth-form" novalidate>
+                      <div class="field">
+                        <label for="forgot-email" class="field-label">Email ID</label>
+                        <input
+                          id="forgot-email"
+                          name="email"
+                          type="email"
+                          class="field-input"
+                          placeholder="alex@example.com"
+                          autocomplete="email"
+                          maxlength="254"
+                          required
+                        />
+                        <span class="field-error" id="err-forgot-email" aria-live="polite"></span>
+                      </div>
+
+                      <button type="submit" class="btn btn-primary btn-full" id="forgot-email-submit">
+                        Continue
+                      </button>
+                    </form>
+
+                    <p class="panel-footer">
+                      Remembered your password?
+                      <button type="button" class="inline-link" id="forgot-back-to-login">
+                        Back to log in
+                      </button>
+                    </p>
+                  </div>
+
+                  <!-- Step 2: Set New Password -->
+                  <div id="forgot-reset-step" hidden>
+                    <div class="panel-header">
+                      <h2 class="panel-title">Reset password</h2>
+                      <p class="panel-subtitle" id="forgot-reset-subtitle">
+                        Create a new password for your account.
+                      </p>
+                    </div>
+
+                    <div
+                      id="forgot-reset-alert"
+                      class="alert-banner"
+                      role="alert"
+                      aria-live="polite"
+                      hidden
+                    ></div>
+
+                    <form id="forgot-reset-form" class="auth-form" novalidate>
+                      <div class="field">
+                        <label for="forgot-new-password" class="field-label">New password</label>
+                        <div class="password-wrap">
+                          <input
+                            id="forgot-new-password"
+                            name="newPassword"
+                            type="password"
+                            class="field-input has-toggle"
+                            placeholder="At least 8 characters"
+                            autocomplete="new-password"
+                            minlength="8"
+                            maxlength="128"
+                            required
+                          />
+                          <button
+                            type="button"
+                            class="password-toggle"
+                            data-toggle-for="forgot-new-password"
+                            aria-label="Show password"
+                            aria-pressed="false"
+                          >
+                            <svg class="icon-eye" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                              <path
+                                d="M2.5 10C4.2 6.7 6.9 5 10 5C13.1 5 15.8 6.7 17.5 10C15.8 13.3 13.1 15 10 15C6.9 15 4.2 13.3 2.5 10Z"
+                                stroke="currentColor"
+                                stroke-width="1.5"
+                                stroke-linejoin="round"
+                              />
+                              <circle
+                                cx="10"
+                                cy="10"
+                                r="2.5"
+                                stroke="currentColor"
+                                stroke-width="1.5"
+                              />
+                            </svg>
+                          </button>
+                        </div>
+                        <div class="strength-row" aria-hidden="true">
+                          <div class="strength-bars" id="forgot-strength-bars" data-level="0">
+                            <span></span>
+                            <span></span>
+                            <span></span>
+                            <span></span>
+                          </div>
+                          <span class="strength-label" id="forgot-strength-label">
+                            Min 8 characters
+                          </span>
+                        </div>
+                        <span
+                          class="field-error"
+                          id="err-forgot-new-password"
+                          aria-live="polite"
+                        ></span>
+                      </div>
+
+                      <div class="field">
+                        <label for="forgot-confirm-password" class="field-label">
+                          Confirm new password
+                        </label>
+                        <div class="password-wrap">
+                          <input
+                            id="forgot-confirm-password"
+                            name="confirmPassword"
+                            type="password"
+                            class="field-input has-toggle"
+                            placeholder="Re-enter new password"
+                            autocomplete="new-password"
+                            minlength="8"
+                            maxlength="128"
+                            required
+                          />
+                          <button
+                            type="button"
+                            class="password-toggle"
+                            data-toggle-for="forgot-confirm-password"
+                            aria-label="Show password"
+                            aria-pressed="false"
+                          >
+                            <svg class="icon-eye" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                              <path
+                                d="M2.5 10C4.2 6.7 6.9 5 10 5C13.1 5 15.8 6.7 17.5 10C15.8 13.3 13.1 15 10 15C6.9 15 4.2 13.3 2.5 10Z"
+                                stroke="currentColor"
+                                stroke-width="1.5"
+                                stroke-linejoin="round"
+                              />
+                              <circle
+                                cx="10"
+                                cy="10"
+                                r="2.5"
+                                stroke="currentColor"
+                                stroke-width="1.5"
+                              />
+                            </svg>
+                          </button>
+                        </div>
+                        <span
+                          class="field-error"
+                          id="err-forgot-confirm-password"
+                          aria-live="polite"
+                        ></span>
+                      </div>
+
+                      <button type="submit" class="btn btn-danger-save btn-full" id="forgot-save-btn">
+                        Save password
+                      </button>
+                    </form>
+
+                    <p class="panel-footer">
+                      <button type="button" class="inline-link" id="forgot-use-other-email">
+                        Use a different email
+                      </button>
+                      ·
+                      <button type="button" class="inline-link" id="forgot-reset-back-login">
+                        Back to log in
+                      </button>
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -689,7 +890,7 @@
         <div class="modal-header">
           <div>
             <span class="placeholder-tag">ACCOUNT SETTINGS</span>
-            <h2 class="modal-title" id="profile-modal-title">Edit profile</h2>
+            <h2 class="modal-title" id="profile-modal-title">Account settings</h2>
           </div>
           <button
             type="button"
@@ -701,89 +902,275 @@
           </button>
         </div>
 
+        <div class="segmented-tabs segmented-tabs-compact" role="tablist" aria-label="Account sections">
+          <button
+            type="button"
+            role="tab"
+            id="tab-account-profile"
+            class="tab-btn is-active"
+            aria-selected="true"
+            aria-controls="panel-account-profile"
+          >
+            Profile
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-account-password"
+            class="tab-btn"
+            aria-selected="false"
+            aria-controls="panel-account-password"
+          >
+            Reset password
+          </button>
+        </div>
+
+        <div id="panel-account-profile" role="tabpanel" aria-labelledby="tab-account-profile">
+          <div
+            id="profile-alert"
+            class="alert-banner"
+            role="alert"
+            aria-live="polite"
+            hidden
+          ></div>
+
+          <form id="profile-form" class="auth-form" novalidate>
+            <div class="field-row">
+              <div class="field">
+                <label for="profile-first-name" class="field-label">First name</label>
+                <input
+                  id="profile-first-name"
+                  name="firstName"
+                  type="text"
+                  class="field-input"
+                  autocomplete="given-name"
+                  maxlength="80"
+                  required
+                />
+                <span class="field-error" id="err-profile-first-name" aria-live="polite"></span>
+              </div>
+
+              <div class="field">
+                <label for="profile-last-name" class="field-label">Last name</label>
+                <input
+                  id="profile-last-name"
+                  name="lastName"
+                  type="text"
+                  class="field-input"
+                  autocomplete="family-name"
+                  maxlength="80"
+                  required
+                />
+                <span class="field-error" id="err-profile-last-name" aria-live="polite"></span>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="profile-username" class="field-label">Username</label>
+              <div class="handle-input-wrap">
+                <span class="handle-prefix" aria-hidden="true">@</span>
+                <input
+                  id="profile-username"
+                  name="username"
+                  type="text"
+                  class="field-input handle-input"
+                  autocomplete="username"
+                  minlength="3"
+                  maxlength="24"
+                  required
+                />
+              </div>
+              <span class="field-hint">
+                3–24 characters using lowercase letters, numbers, or underscores.
+              </span>
+              <span class="field-error" id="err-profile-username" aria-live="polite"></span>
+            </div>
+
+            <div class="field">
+              <label for="profile-email" class="field-label">Email ID</label>
+              <input
+                id="profile-email"
+                name="email"
+                type="email"
+                class="field-input"
+                autocomplete="email"
+                maxlength="254"
+                required
+              />
+              <span class="field-error" id="err-profile-email" aria-live="polite"></span>
+            </div>
+
+            <div class="modal-actions">
+              <button type="button" class="btn btn-outline" id="profile-cancel-btn">
+                Cancel
+              </button>
+              <button type="submit" class="btn btn-primary" id="profile-save-btn">
+                Save changes
+              </button>
+            </div>
+          </form>
+        </div>
+
         <div
-          id="profile-alert"
-          class="alert-banner"
-          role="alert"
-          aria-live="polite"
+          id="panel-account-password"
+          role="tabpanel"
+          aria-labelledby="tab-account-password"
           hidden
-        ></div>
+        >
+          <div
+            id="account-password-alert"
+            class="alert-banner"
+            role="alert"
+            aria-live="polite"
+            hidden
+          ></div>
 
-        <form id="profile-form" class="auth-form" novalidate>
-          <div class="field-row">
+          <form id="account-password-form" class="auth-form" novalidate>
             <div class="field">
-              <label for="profile-first-name" class="field-label">First name</label>
-              <input
-                id="profile-first-name"
-                name="firstName"
-                type="text"
-                class="field-input"
-                autocomplete="given-name"
-                maxlength="80"
-                required
-              />
-              <span class="field-error" id="err-profile-first-name" aria-live="polite"></span>
+              <label for="account-current-password" class="field-label">Current password</label>
+              <div class="password-wrap">
+                <input
+                  id="account-current-password"
+                  name="currentPassword"
+                  type="password"
+                  class="field-input has-toggle"
+                  placeholder="Enter current password"
+                  autocomplete="current-password"
+                  maxlength="128"
+                  required
+                />
+                <button
+                  type="button"
+                  class="password-toggle"
+                  data-toggle-for="account-current-password"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                >
+                  <svg class="icon-eye" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path
+                      d="M2.5 10C4.2 6.7 6.9 5 10 5C13.1 5 15.8 6.7 17.5 10C15.8 13.3 13.1 15 10 15C6.9 15 4.2 13.3 2.5 10Z"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linejoin="round"
+                    />
+                    <circle
+                      cx="10"
+                      cy="10"
+                      r="2.5"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                    />
+                  </svg>
+                </button>
+              </div>
+              <span class="field-error" id="err-account-current-password" aria-live="polite"></span>
             </div>
 
             <div class="field">
-              <label for="profile-last-name" class="field-label">Last name</label>
-              <input
-                id="profile-last-name"
-                name="lastName"
-                type="text"
-                class="field-input"
-                autocomplete="family-name"
-                maxlength="80"
-                required
-              />
-              <span class="field-error" id="err-profile-last-name" aria-live="polite"></span>
+              <label for="account-new-password" class="field-label">New password</label>
+              <div class="password-wrap">
+                <input
+                  id="account-new-password"
+                  name="newPassword"
+                  type="password"
+                  class="field-input has-toggle"
+                  placeholder="At least 8 characters"
+                  autocomplete="new-password"
+                  minlength="8"
+                  maxlength="128"
+                  required
+                />
+                <button
+                  type="button"
+                  class="password-toggle"
+                  data-toggle-for="account-new-password"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                >
+                  <svg class="icon-eye" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path
+                      d="M2.5 10C4.2 6.7 6.9 5 10 5C13.1 5 15.8 6.7 17.5 10C15.8 13.3 13.1 15 10 15C6.9 15 4.2 13.3 2.5 10Z"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linejoin="round"
+                    />
+                    <circle
+                      cx="10"
+                      cy="10"
+                      r="2.5"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                    />
+                  </svg>
+                </button>
+              </div>
+              <div class="strength-row" aria-hidden="true">
+                <div class="strength-bars" id="account-strength-bars" data-level="0">
+                  <span></span>
+                  <span></span>
+                  <span></span>
+                  <span></span>
+                </div>
+                <span class="strength-label" id="account-strength-label">Min 8 characters</span>
+              </div>
+              <span class="field-error" id="err-account-new-password" aria-live="polite"></span>
             </div>
-          </div>
 
-          <div class="field">
-            <label for="profile-username" class="field-label">Username</label>
-            <div class="handle-input-wrap">
-              <span class="handle-prefix" aria-hidden="true">@</span>
-              <input
-                id="profile-username"
-                name="username"
-                type="text"
-                class="field-input handle-input"
-                autocomplete="username"
-                minlength="3"
-                maxlength="24"
-                required
-              />
+            <div class="field">
+              <label for="account-confirm-password" class="field-label">Confirm new password</label>
+              <div class="password-wrap">
+                <input
+                  id="account-confirm-password"
+                  name="confirmPassword"
+                  type="password"
+                  class="field-input has-toggle"
+                  placeholder="Re-enter new password"
+                  autocomplete="new-password"
+                  minlength="8"
+                  maxlength="128"
+                  required
+                />
+                <button
+                  type="button"
+                  class="password-toggle"
+                  data-toggle-for="account-confirm-password"
+                  aria-label="Show password"
+                  aria-pressed="false"
+                >
+                  <svg class="icon-eye" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path
+                      d="M2.5 10C4.2 6.7 6.9 5 10 5C13.1 5 15.8 6.7 17.5 10C15.8 13.3 13.1 15 10 15C6.9 15 4.2 13.3 2.5 10Z"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linejoin="round"
+                    />
+                    <circle
+                      cx="10"
+                      cy="10"
+                      r="2.5"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                    />
+                  </svg>
+                </button>
+              </div>
+              <span class="field-error" id="err-account-confirm-password" aria-live="polite"></span>
             </div>
-            <span class="field-hint">
-              3–24 characters using lowercase letters, numbers, or underscores.
-            </span>
-            <span class="field-error" id="err-profile-username" aria-live="polite"></span>
-          </div>
 
-          <div class="field">
-            <label for="profile-email" class="field-label">Email ID</label>
-            <input
-              id="profile-email"
-              name="email"
-              type="email"
-              class="field-input"
-              autocomplete="email"
-              maxlength="254"
-              required
-            />
-            <span class="field-error" id="err-profile-email" aria-live="polite"></span>
-          </div>
-
-          <div class="modal-actions">
-            <button type="button" class="btn btn-outline" id="profile-cancel-btn">
-              Cancel
-            </button>
-            <button type="submit" class="btn btn-primary" id="profile-save-btn">
-              Save changes
-            </button>
-          </div>
-        </form>
+            <div class="modal-actions">
+              <button type="button" class="btn btn-outline" id="account-password-cancel-btn">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                class="btn btn-danger-save"
+                id="account-password-save-btn"
+              >
+                Save password
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
 

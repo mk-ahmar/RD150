@@ -18,6 +18,8 @@ const state = {
   messageTimer: null,
   feedbackTimer: null,
   groupFeedbackTimer: null,
+  pendingResetToken: null,
+  pendingResetEmail: '',
 };
 
 const elements = {
@@ -41,12 +43,32 @@ const elements = {
   tabLogin: document.getElementById('tab-login'),
   panelRegister: document.getElementById('panel-register'),
   panelLogin: document.getElementById('panel-login'),
+  panelForgot: document.getElementById('panel-forgot'),
   switchToLogin: document.getElementById('switch-to-login'),
   switchToRegister: document.getElementById('switch-to-register'),
+  forgotPasswordBtn: document.getElementById('forgot-password-btn'),
+  forgotEmailStep: document.getElementById('forgot-email-step'),
+  forgotResetStep: document.getElementById('forgot-reset-step'),
+  forgotResetSubtitle: document.getElementById('forgot-reset-subtitle'),
+  forgotEmailForm: document.getElementById('forgot-email-form'),
+  forgotResetForm: document.getElementById('forgot-reset-form'),
+  forgotEmailAlert: document.getElementById('forgot-email-alert'),
+  forgotResetAlert: document.getElementById('forgot-reset-alert'),
+  forgotEmail: document.getElementById('forgot-email'),
+  forgotEmailSubmit: document.getElementById('forgot-email-submit'),
+  forgotNewPassword: document.getElementById('forgot-new-password'),
+  forgotConfirmPassword: document.getElementById('forgot-confirm-password'),
+  forgotStrengthBars: document.getElementById('forgot-strength-bars'),
+  forgotStrengthLabel: document.getElementById('forgot-strength-label'),
+  forgotSaveBtn: document.getElementById('forgot-save-btn'),
+  forgotBackToLogin: document.getElementById('forgot-back-to-login'),
+  forgotUseOtherEmail: document.getElementById('forgot-use-other-email'),
+  forgotResetBackLogin: document.getElementById('forgot-reset-back-login'),
   registerForm: document.getElementById('register-form'),
   loginForm: document.getElementById('login-form'),
   usernameForm: document.getElementById('username-form'),
   registerAlert: document.getElementById('register-alert'),
+  loginSuccess: document.getElementById('login-success'),
   loginAlert: document.getElementById('login-alert'),
   usernameAlert: document.getElementById('username-alert'),
   registerSubmit: document.getElementById('register-submit'),
@@ -113,12 +135,25 @@ const elements = {
   profileCloseBtn: document.getElementById('profile-close-btn'),
   profileCancelBtn: document.getElementById('profile-cancel-btn'),
   profileSaveBtn: document.getElementById('profile-save-btn'),
+  tabAccountProfile: document.getElementById('tab-account-profile'),
+  tabAccountPassword: document.getElementById('tab-account-password'),
+  panelAccountProfile: document.getElementById('panel-account-profile'),
+  panelAccountPassword: document.getElementById('panel-account-password'),
   profileForm: document.getElementById('profile-form'),
   profileAlert: document.getElementById('profile-alert'),
   profileFirstName: document.getElementById('profile-first-name'),
   profileLastName: document.getElementById('profile-last-name'),
   profileUsername: document.getElementById('profile-username'),
   profileEmail: document.getElementById('profile-email'),
+  accountPasswordAlert: document.getElementById('account-password-alert'),
+  accountPasswordForm: document.getElementById('account-password-form'),
+  accountCurrentPassword: document.getElementById('account-current-password'),
+  accountNewPassword: document.getElementById('account-new-password'),
+  accountConfirmPassword: document.getElementById('account-confirm-password'),
+  accountStrengthBars: document.getElementById('account-strength-bars'),
+  accountStrengthLabel: document.getElementById('account-strength-label'),
+  accountPasswordCancelBtn: document.getElementById('account-password-cancel-btn'),
+  accountPasswordSaveBtn: document.getElementById('account-password-save-btn'),
   createGroupModal: document.getElementById('create-group-modal'),
   createGroupCloseBtn: document.getElementById('create-group-close-btn'),
   createGroupCancelBtn: document.getElementById('create-group-cancel-btn'),
@@ -186,6 +221,39 @@ const createGroupFieldMap = {
   },
 };
 
+const forgotEmailFieldMap = {
+  email: {
+    input: elements.forgotEmail,
+    err: document.getElementById('err-forgot-email'),
+  },
+};
+
+const forgotResetFieldMap = {
+  newPassword: {
+    input: elements.forgotNewPassword,
+    err: document.getElementById('err-forgot-new-password'),
+  },
+  confirmPassword: {
+    input: elements.forgotConfirmPassword,
+    err: document.getElementById('err-forgot-confirm-password'),
+  },
+};
+
+const accountPasswordFieldMap = {
+  currentPassword: {
+    input: elements.accountCurrentPassword,
+    err: document.getElementById('err-account-current-password'),
+  },
+  newPassword: {
+    input: elements.accountNewPassword,
+    err: document.getElementById('err-account-new-password'),
+  },
+  confirmPassword: {
+    input: elements.accountConfirmPassword,
+    err: document.getElementById('err-account-confirm-password'),
+  },
+};
+
 function clearFormFeedback(fieldMap, alertEl) {
   alertEl.hidden = true;
   alertEl.textContent = '';
@@ -221,23 +289,54 @@ function showWorkspaceFeedback(message) {
   }, 4000);
 }
 
-function setAuthMode(mode, { focusField = false } = {}) {
+function setAuthMode(mode, { focusField = false, preserveLoginSuccess = false } = {}) {
   const isRegister = mode === 'register';
+  const isLogin = mode === 'login';
+  const isForgot = mode === 'forgot';
 
   elements.tabRegister.classList.toggle('is-active', isRegister);
   elements.tabRegister.setAttribute('aria-selected', String(isRegister));
   elements.panelRegister.hidden = !isRegister;
 
-  elements.tabLogin.classList.toggle('is-active', !isRegister);
-  elements.tabLogin.setAttribute('aria-selected', String(!isRegister));
-  elements.panelLogin.hidden = isRegister;
+  elements.tabLogin.classList.toggle('is-active', isLogin || isForgot);
+  elements.tabLogin.setAttribute('aria-selected', String(isLogin));
+  elements.panelLogin.hidden = !isLogin;
+  elements.panelForgot.hidden = !isForgot;
+
+  if (!preserveLoginSuccess) {
+    elements.loginSuccess.hidden = true;
+    elements.loginSuccess.textContent = '';
+  }
 
   if (isRegister) {
     clearFormFeedback(loginFieldMap, elements.loginAlert);
+    clearFormFeedback(forgotEmailFieldMap, elements.forgotEmailAlert);
+    clearFormFeedback(forgotResetFieldMap, elements.forgotResetAlert);
     if (focusField) elements.regFirstName.focus();
-  } else {
+  } else if (isLogin) {
     clearFormFeedback(registerFieldMap, elements.registerAlert);
+    clearFormFeedback(forgotEmailFieldMap, elements.forgotEmailAlert);
+    clearFormFeedback(forgotResetFieldMap, elements.forgotResetAlert);
     if (focusField) elements.loginEmail.focus();
+  } else if (isForgot) {
+    clearFormFeedback(registerFieldMap, elements.registerAlert);
+    clearFormFeedback(loginFieldMap, elements.loginAlert);
+    clearFormFeedback(forgotEmailFieldMap, elements.forgotEmailAlert);
+    clearFormFeedback(forgotResetFieldMap, elements.forgotResetAlert);
+    state.pendingResetToken = null;
+    state.pendingResetEmail = '';
+    elements.forgotEmailStep.hidden = false;
+    elements.forgotResetStep.hidden = true;
+    elements.forgotResetForm.reset();
+    updateStrengthMeterFor(
+      elements.forgotNewPassword,
+      elements.forgotStrengthBars,
+      elements.forgotStrengthLabel
+    );
+    if (!elements.forgotEmail.value && elements.loginEmail.value.trim()) {
+      elements.forgotEmail.value = elements.loginEmail.value.trim();
+    }
+    if (focusField) elements.forgotEmail.focus();
   }
 }
 
@@ -272,6 +371,7 @@ function stopPolling() {
 function showLoadingState() {
   stopPolling();
   elements.body.dataset.authState = 'loading';
+  elements.body.dataset.view = 'loading';
   elements.loadingView.hidden = false;
   elements.landingView.hidden = true;
   elements.welcomeView.hidden = true;
@@ -287,11 +387,14 @@ function showGuestState() {
   state.activeGroupId = null;
   state.activeGroup = null;
   state.activeGroupDetail = null;
+  state.pendingResetToken = null;
+  state.pendingResetEmail = '';
   state.renderedMessageIds.clear();
   state.outgoingReceiptEls.clear();
   state.lastMessageId = 0;
 
   elements.body.dataset.authState = 'guest';
+  elements.body.dataset.view = 'landing';
   elements.brandTag.textContent = 'WEB APP';
   elements.loadingView.hidden = true;
   elements.landingView.hidden = false;
@@ -351,6 +454,7 @@ function showAuthenticatedState(user, subtitleText) {
 
   if (!user.username) {
     stopPolling();
+    elements.body.dataset.view = 'welcome';
     elements.brandTag.textContent = 'ONBOARDING';
     elements.headerUserName.textContent = `Hi, ${displayName}`;
     elements.headerUserName.hidden = false;
@@ -372,6 +476,7 @@ function showAuthenticatedState(user, subtitleText) {
     return;
   }
 
+  elements.body.dataset.view = 'workspace';
   elements.brandTag.textContent = 'CHAT';
   elements.welcomeView.hidden = true;
   elements.workspaceView.hidden = false;
@@ -399,10 +504,25 @@ function evaluatePasswordStrength(password) {
   return { level: score, label: labels[score] || 'Strong' };
 }
 
+function updateStrengthMeterFor(inputEl, barsEl, labelEl) {
+  const { level, label } = evaluatePasswordStrength(inputEl.value);
+  barsEl.dataset.level = String(level);
+  labelEl.textContent = label;
+}
+
 function updateStrengthMeter() {
-  const { level, label } = evaluatePasswordStrength(elements.regPassword.value);
-  elements.strengthBars.dataset.level = String(level);
-  elements.strengthLabel.textContent = label;
+  updateStrengthMeterFor(elements.regPassword, elements.strengthBars, elements.strengthLabel);
+}
+
+function resetPasswordInputTypes(containerEl) {
+  const toggles = containerEl.querySelectorAll('.password-toggle');
+  for (const btn of toggles) {
+    const targetId = btn.getAttribute('data-toggle-for');
+    const input = document.getElementById(targetId);
+    if (input) input.type = 'password';
+    btn.setAttribute('aria-pressed', 'false');
+    btn.setAttribute('aria-label', 'Show password');
+  }
 }
 
 function validateRegisterClient(values) {
@@ -538,6 +658,8 @@ async function handleRegisterSubmit(event) {
 async function handleLoginSubmit(event) {
   event.preventDefault();
   clearFormFeedback(loginFieldMap, elements.loginAlert);
+  elements.loginSuccess.hidden = true;
+  elements.loginSuccess.textContent = '';
 
   const payload = {
     email: elements.loginEmail.value,
@@ -619,13 +741,161 @@ async function handleUsernameSubmit(event) {
   }
 }
 
+async function handleForgotEmailSubmit(event) {
+  event.preventDefault();
+  clearFormFeedback(forgotEmailFieldMap, elements.forgotEmailAlert);
+
+  const email = elements.forgotEmail.value.trim();
+  if (!email) {
+    applyFieldErrors(forgotEmailFieldMap, { email: 'Email ID is required.' });
+    elements.forgotEmail.focus();
+    return;
+  }
+  if (!EMAIL_PATTERN.test(email)) {
+    applyFieldErrors(forgotEmailFieldMap, { email: 'Enter a valid email address.' });
+    elements.forgotEmail.focus();
+    return;
+  }
+
+  setSubmitting(elements.forgotEmailSubmit, true, 'Continue', 'Checking…');
+  try {
+    const { ok, data } = await apiRequest('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+
+    if (!ok || !data?.resetToken) {
+      if (data?.errors) applyFieldErrors(forgotEmailFieldMap, data.errors);
+      showAlert(
+        elements.forgotEmailAlert,
+        data?.error || 'Could not locate an account with that email.'
+      );
+      return;
+    }
+
+    state.pendingResetToken = data.resetToken;
+    state.pendingResetEmail = data.email || email;
+    elements.forgotResetSubtitle.textContent = `Create a new password for ${state.pendingResetEmail}.`;
+    clearFormFeedback(forgotResetFieldMap, elements.forgotResetAlert);
+    elements.forgotResetForm.reset();
+    resetPasswordInputTypes(elements.forgotResetForm);
+    updateStrengthMeterFor(
+      elements.forgotNewPassword,
+      elements.forgotStrengthBars,
+      elements.forgotStrengthLabel
+    );
+    elements.forgotEmailStep.hidden = true;
+    elements.forgotResetStep.hidden = false;
+    elements.forgotNewPassword.focus();
+  } catch {
+    showAlert(elements.forgotEmailAlert, 'Network error. Please try again.');
+  } finally {
+    setSubmitting(elements.forgotEmailSubmit, false, 'Continue', 'Checking…');
+  }
+}
+
+async function handleForgotResetSubmit(event) {
+  event.preventDefault();
+  clearFormFeedback(forgotResetFieldMap, elements.forgotResetAlert);
+
+  const newPassword = elements.forgotNewPassword.value;
+  const confirmPassword = elements.forgotConfirmPassword.value;
+  const clientErrors = {};
+
+  if (!newPassword) {
+    clientErrors.newPassword = 'New password is required.';
+  } else if (newPassword.length < 8) {
+    clientErrors.newPassword = 'Password must be at least 8 characters.';
+  }
+  if (!confirmPassword) {
+    clientErrors.confirmPassword = 'Confirm your new password.';
+  } else if (newPassword && confirmPassword !== newPassword) {
+    clientErrors.confirmPassword = 'Passwords do not match.';
+  }
+
+  if (Object.keys(clientErrors).length > 0) {
+    applyFieldErrors(forgotResetFieldMap, clientErrors);
+    const firstInvalidKey = Object.keys(clientErrors)[0];
+    forgotResetFieldMap[firstInvalidKey]?.input.focus();
+    return;
+  }
+
+  if (!state.pendingResetToken) {
+    showAlert(elements.forgotResetAlert, 'Reset session expired. Please enter your email again.');
+    return;
+  }
+
+  setSubmitting(elements.forgotSaveBtn, true, 'Save password', 'Saving…');
+  try {
+    const { ok, data } = await apiRequest('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        token: state.pendingResetToken,
+        newPassword,
+      }),
+    });
+
+    if (!ok) {
+      if (data?.errors) applyFieldErrors(forgotResetFieldMap, data.errors);
+      showAlert(elements.forgotResetAlert, data?.error || 'Could not reset password.');
+      return;
+    }
+
+    const emailToPrefill = state.pendingResetEmail || elements.forgotEmail.value.trim();
+    state.pendingResetToken = null;
+    state.pendingResetEmail = '';
+    elements.forgotEmailForm.reset();
+    elements.forgotResetForm.reset();
+    resetPasswordInputTypes(elements.forgotResetForm);
+    elements.loginEmail.value = emailToPrefill;
+    elements.loginPassword.value = '';
+    elements.loginSuccess.textContent =
+      'Password updated. You can now log in with your new password.';
+    elements.loginSuccess.hidden = false;
+    setAuthMode('login', { preserveLoginSuccess: true });
+    elements.loginPassword.focus();
+  } catch {
+    showAlert(elements.forgotResetAlert, 'Network error. Please try again.');
+  } finally {
+    setSubmitting(elements.forgotSaveBtn, false, 'Save password', 'Saving…');
+  }
+}
+
+function setAccountModalTab(tab, { focusField = false } = {}) {
+  const isProfile = tab === 'profile';
+  elements.tabAccountProfile.classList.toggle('is-active', isProfile);
+  elements.tabAccountProfile.setAttribute('aria-selected', String(isProfile));
+  elements.panelAccountProfile.hidden = !isProfile;
+
+  elements.tabAccountPassword.classList.toggle('is-active', !isProfile);
+  elements.tabAccountPassword.setAttribute('aria-selected', String(!isProfile));
+  elements.panelAccountPassword.hidden = isProfile;
+
+  if (isProfile) {
+    clearFormFeedback(accountPasswordFieldMap, elements.accountPasswordAlert);
+    if (focusField) elements.profileFirstName.focus();
+  } else {
+    clearFormFeedback(profileFieldMap, elements.profileAlert);
+    if (focusField) elements.accountCurrentPassword.focus();
+  }
+}
+
 function openProfileModal() {
   if (!state.user) return;
   clearFormFeedback(profileFieldMap, elements.profileAlert);
+  clearFormFeedback(accountPasswordFieldMap, elements.accountPasswordAlert);
   elements.profileFirstName.value = state.user.firstName || '';
   elements.profileLastName.value = state.user.lastName || '';
   elements.profileUsername.value = state.user.username || '';
   elements.profileEmail.value = state.user.email || '';
+  elements.accountPasswordForm.reset();
+  resetPasswordInputTypes(elements.accountPasswordForm);
+  updateStrengthMeterFor(
+    elements.accountNewPassword,
+    elements.accountStrengthBars,
+    elements.accountStrengthLabel
+  );
+  setAccountModalTab('profile');
   elements.profileModal.hidden = false;
   elements.profileFirstName.focus();
 }
@@ -633,6 +903,70 @@ function openProfileModal() {
 function closeProfileModal() {
   elements.profileModal.hidden = true;
   clearFormFeedback(profileFieldMap, elements.profileAlert);
+  clearFormFeedback(accountPasswordFieldMap, elements.accountPasswordAlert);
+  elements.accountPasswordForm.reset();
+  resetPasswordInputTypes(elements.accountPasswordForm);
+}
+
+async function handleAccountPasswordSubmit(event) {
+  event.preventDefault();
+  clearFormFeedback(accountPasswordFieldMap, elements.accountPasswordAlert);
+
+  const currentPassword = elements.accountCurrentPassword.value;
+  const newPassword = elements.accountNewPassword.value;
+  const confirmPassword = elements.accountConfirmPassword.value;
+  const clientErrors = {};
+
+  if (!currentPassword) {
+    clientErrors.currentPassword = 'Current password is required.';
+  }
+  if (!newPassword) {
+    clientErrors.newPassword = 'New password is required.';
+  } else if (newPassword.length < 8) {
+    clientErrors.newPassword = 'Password must be at least 8 characters.';
+  }
+  if (!confirmPassword) {
+    clientErrors.confirmPassword = 'Confirm your new password.';
+  } else if (newPassword && confirmPassword !== newPassword) {
+    clientErrors.confirmPassword = 'Passwords do not match.';
+  }
+
+  if (Object.keys(clientErrors).length > 0) {
+    applyFieldErrors(accountPasswordFieldMap, clientErrors);
+    const firstInvalidKey = Object.keys(clientErrors)[0];
+    accountPasswordFieldMap[firstInvalidKey]?.input.focus();
+    return;
+  }
+
+  setSubmitting(elements.accountPasswordSaveBtn, true, 'Save password', 'Saving…');
+  try {
+    const { ok, status, data } = await apiRequest('/api/users/password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+
+    if (status === 401) {
+      closeProfileModal();
+      showGuestState();
+      return;
+    }
+
+    if (!ok) {
+      if (data?.errors) applyFieldErrors(accountPasswordFieldMap, data.errors);
+      showAlert(
+        elements.accountPasswordAlert,
+        data?.error || 'Could not update your password.'
+      );
+      return;
+    }
+
+    closeProfileModal();
+    showWorkspaceFeedback('Password updated successfully.');
+  } catch {
+    showAlert(elements.accountPasswordAlert, 'Network error. Please try again.');
+  } finally {
+    setSubmitting(elements.accountPasswordSaveBtn, false, 'Save password', 'Saving…');
+  }
 }
 
 function validateProfileClient(values) {
@@ -1186,6 +1520,8 @@ function handleRemovedFromActiveGroup(message) {
   state.activeGroupId = null;
   state.activeGroup = null;
   state.activeGroupDetail = null;
+  state.pendingResetToken = null;
+  state.pendingResetEmail = '';
   state.renderedMessageIds.clear();
   state.outgoingReceiptEls.clear();
   state.lastMessageId = 0;
@@ -1952,14 +2288,49 @@ async function init() {
   elements.navLoginBtn.addEventListener('click', () => setAuthMode('login', { focusField: true }));
 
   elements.regPassword.addEventListener('input', updateStrengthMeter);
+  elements.forgotNewPassword.addEventListener('input', () =>
+    updateStrengthMeterFor(
+      elements.forgotNewPassword,
+      elements.forgotStrengthBars,
+      elements.forgotStrengthLabel
+    )
+  );
+  elements.accountNewPassword.addEventListener('input', () =>
+    updateStrengthMeterFor(
+      elements.accountNewPassword,
+      elements.accountStrengthBars,
+      elements.accountStrengthLabel
+    )
+  );
   elements.registerForm.addEventListener('submit', handleRegisterSubmit);
   elements.loginForm.addEventListener('submit', handleLoginSubmit);
+  elements.forgotPasswordBtn.addEventListener('click', () =>
+    setAuthMode('forgot', { focusField: true })
+  );
+  elements.forgotBackToLogin.addEventListener('click', () =>
+    setAuthMode('login', { focusField: true })
+  );
+  elements.forgotResetBackLogin.addEventListener('click', () =>
+    setAuthMode('login', { focusField: true })
+  );
+  elements.forgotUseOtherEmail.addEventListener('click', () =>
+    setAuthMode('forgot', { focusField: true })
+  );
+  elements.forgotEmailForm.addEventListener('submit', handleForgotEmailSubmit);
+  elements.forgotResetForm.addEventListener('submit', handleForgotResetSubmit);
   elements.usernameForm.addEventListener('submit', handleUsernameSubmit);
   elements.logoutButton.addEventListener('click', handleLogout);
   elements.headerLogoutBtn.addEventListener('click', handleLogout);
   elements.headerProfileBtn.addEventListener('click', openProfileModal);
+  elements.tabAccountProfile.addEventListener('click', () =>
+    setAccountModalTab('profile', { focusField: true })
+  );
+  elements.tabAccountPassword.addEventListener('click', () =>
+    setAccountModalTab('password', { focusField: true })
+  );
   elements.profileCloseBtn.addEventListener('click', closeProfileModal);
   elements.profileCancelBtn.addEventListener('click', closeProfileModal);
+  elements.accountPasswordCancelBtn.addEventListener('click', closeProfileModal);
   elements.profileModal.addEventListener('click', (event) => {
     if (event.target === elements.profileModal) {
       closeProfileModal();
@@ -1977,6 +2348,7 @@ async function init() {
     }
   });
   elements.profileForm.addEventListener('submit', handleProfileSubmit);
+  elements.accountPasswordForm.addEventListener('submit', handleAccountPasswordSubmit);
 
   elements.tabFriends.addEventListener('click', () => setSidebarTab('friends'));
   elements.tabGroups.addEventListener('click', () => setSidebarTab('groups'));
@@ -2036,8 +2408,11 @@ async function init() {
   wirePasswordToggles();
   wireClearOnInput(registerFieldMap, elements.registerAlert);
   wireClearOnInput(loginFieldMap, elements.loginAlert);
+  wireClearOnInput(forgotEmailFieldMap, elements.forgotEmailAlert);
+  wireClearOnInput(forgotResetFieldMap, elements.forgotResetAlert);
   wireClearOnInput(usernameFieldMap, elements.usernameAlert);
   wireClearOnInput(profileFieldMap, elements.profileAlert);
+  wireClearOnInput(accountPasswordFieldMap, elements.accountPasswordAlert);
   wireClearOnInput(createGroupFieldMap, elements.createGroupAlert);
   updateStrengthMeter();
 

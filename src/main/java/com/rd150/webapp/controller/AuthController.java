@@ -1,11 +1,14 @@
 package com.rd150.webapp.controller;
 
 import com.rd150.webapp.config.AuthProperties;
+import com.rd150.webapp.dto.ForgotPasswordRequest;
 import com.rd150.webapp.dto.LoginRequest;
 import com.rd150.webapp.dto.RegisterRequest;
+import com.rd150.webapp.dto.ResetPasswordRequest;
 import com.rd150.webapp.dto.UserResponse;
 import com.rd150.webapp.service.AuthService;
 import com.rd150.webapp.service.AuthService.AuthSessionResult;
+import com.rd150.webapp.service.AuthService.PasswordResetChallenge;
 import com.rd150.webapp.service.CurrentUserResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -81,6 +84,31 @@ public class AuthController {
         return ResponseEntity
             .ok()
             .header(HttpHeaders.SET_COOKIE, cleared.toString())
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .body(Map.of("ok", true));
+    }
+
+    @PostMapping("/auth/forgot-password")
+    public ResponseEntity<Map<String, Object>> forgotPassword(
+        @Valid @RequestBody ForgotPasswordRequest request
+    ) {
+        PasswordResetChallenge challenge = authService.requestPasswordReset(request);
+        return ResponseEntity
+            .ok()
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .body(Map.of(
+                "resetToken", challenge.resetToken(),
+                "email", challenge.email()
+            ));
+    }
+
+    @PostMapping("/auth/reset-password")
+    public ResponseEntity<Map<String, Object>> resetPassword(
+        @Valid @RequestBody ResetPasswordRequest request
+    ) {
+        authService.completePasswordReset(request);
+        return ResponseEntity
+            .ok()
             .header(HttpHeaders.CACHE_CONTROL, "no-store")
             .body(Map.of("ok", true));
     }

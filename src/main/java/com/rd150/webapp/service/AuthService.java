@@ -1,11 +1,16 @@
 package com.rd150.webapp.service;
 
 import com.rd150.webapp.config.AuthProperties;
+import com.rd150.webapp.dto.ChangePasswordRequest;
+import com.rd150.webapp.dto.ForgotPasswordRequest;
 import com.rd150.webapp.dto.LoginRequest;
 import com.rd150.webapp.dto.RegisterRequest;
+import com.rd150.webapp.dto.ResetPasswordRequest;
 import com.rd150.webapp.dto.UserResponse;
+import com.rd150.webapp.model.PasswordResetToken;
 import com.rd150.webapp.model.UserAccount;
 import com.rd150.webapp.model.UserSession;
+import com.rd150.webapp.repository.PasswordResetTokenRepository;
 import com.rd150.webapp.repository.UserAccountRepository;
 import com.rd150.webapp.repository.UserSessionRepository;
 import java.nio.charset.StandardCharsets;
@@ -16,8 +21,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +36,7 @@ public class AuthService {
 
     private final UserAccountRepository userRepository;
     private final UserSessionRepository sessionRepository;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthProperties authProperties;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -36,16 +44,21 @@ public class AuthService {
     public AuthService(
         UserAccountRepository userRepository,
         UserSessionRepository sessionRepository,
+        PasswordResetTokenRepository passwordResetTokenRepository,
         PasswordEncoder passwordEncoder,
         AuthProperties authProperties
     ) {
         this.userRepository = userRepository;
         this.sessionRepository = sessionRepository;
+        this.passwordResetTokenRepository = passwordResetTokenRepository;
         this.passwordEncoder = passwordEncoder;
         this.authProperties = authProperties;
     }
 
     public record AuthSessionResult(UserResponse user, String rawToken, Duration ttl) {
+    }
+
+    public record PasswordResetChallenge(String resetToken, String email, Duration ttl) {
     }
 
     /**
@@ -139,19 +152,115 @@ public class AuthService {
         sessionRepository.deleteById(hashToken(rawToken));
     }
 
+    /**
+     * Initiate forgot-password reset using only the user's registered email address.
+     */
+    @Transactional
+    public PasswordResetChallenge requestPasswordReset(ForgotPasswordRequest request) {
+        UserAccount user = userRepository
+            .findByEmailIgnoreCase(request.email())
+            .orElseThrow(() ->
+                new ApiException(
+                    HttpStatus.NOT_FOUND,
+                    "No account found with this email address.",
+                    Map.of("email", "No account found with this email address.")
+                )
+            );
+
+        Instant now = Instant.now();
+        passwordResetTokenRepository.deleteExpired(now);
+        passwordResetTokenRepository.deleteByUserId(user.getId());
+        passwordResetTokenRepository.flush();
+
+        String rawToken = generateToken();
+        Duration ttl = authProperties.getResetTokenTtl();
+        Instant expiresAt = now.plus(ttl);
+        passwordResetTokenRepository.save(
+            new PasswordResetToken(hashToken(rawToken), user, now, expiresAt)
+        );
+
+        return new PasswordResetChallenge(rawToken, user.getEmail(), ttl);
+    }
+
+    /**
+     * Complete a forgot-password reset using a single-use reset token and new password.
+     */
+    @Transactional
+    public void completePasswordReset(ResetPasswordRequest request) {
+        String tokenHash = hashToken(request.token());
+        PasswordResetToken resetToken = passwordResetTokenRepository
+            .findById(tokenHash)
+            .orElseThrow(() ->
+                new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Reset session has expired. Please enter your email again."
+                )
+            );
+
+        Instant now = Instant.now();
+        if (!resetToken.getExpiresAt().isAfter(now)) {
+            passwordResetTokenRepository.deleteById(tokenHash);
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Reset session has expired. Please enter your email again."
+            );
+        }
+
+        UserAccount user = resetToken.getUser();
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        userRepository.saveAndFlush(user);
+
+        passwordResetTokenRepository.deleteByUserId(user.getId());
+        sessionRepository.deleteByUserId(user.getId());
+    }
+
+    /**
+     * Reset password for an authenticated user after verifying their current password.
+     */
+    @Transactional
+    public void changePassword(
+        UserAccount currentUser,
+        String rawCurrentSessionToken,
+        ChangePasswordRequest request
+    ) {
+        if (!passwordEncoder.matches(request.currentPassword(), currentUser.getPasswordHash())) {
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Current password is incorrect.",
+                Map.of("currentPassword", "Current password is incorrect.")
+            );
+        }
+
+        currentUser.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        userRepository.saveAndFlush(currentUser);
+        passwordResetTokenRepository.deleteByUserId(currentUser.getId());
+
+        if (rawCurrentSessionToken != null && !rawCurrentSessionToken.isBlank()) {
+            sessionRepository.deleteOtherSessionsForUser(
+                currentUser.getId(),
+                hashToken(rawCurrentSessionToken)
+            );
+        } else {
+            sessionRepository.deleteByUserId(currentUser.getId());
+        }
+    }
+
     private AuthSessionResult issueSession(UserAccount user) {
         Instant now = Instant.now();
         sessionRepository.deleteExpired(now);
 
-        byte[] tokenBytes = new byte[TOKEN_BYTES];
-        secureRandom.nextBytes(tokenBytes);
-        String rawToken = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
-
+        String rawToken = generateToken();
         Duration ttl = authProperties.getSessionTtl();
         Instant expiresAt = now.plus(ttl);
         sessionRepository.save(new UserSession(hashToken(rawToken), user, now, expiresAt));
 
         return new AuthSessionResult(UserResponse.from(user), rawToken, ttl);
+    }
+
+    private String generateToken() {
+        byte[] tokenBytes = new byte[TOKEN_BYTES];
+        secureRandom.nextBytes(tokenBytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
     }
 
     private static String hashToken(String rawToken) {

@@ -8,6 +8,7 @@ public class AuthProperties {
 
     private String cookieName = "rd_session";
     private Duration sessionTtl = Duration.ofHours(168);
+    private Duration resetTokenTtl = Duration.ofMinutes(15);
     private boolean cookieSecure = false;
 
     public String getCookieName() {
@@ -24,6 +25,14 @@ public class AuthProperties {
 
     public void setSessionTtl(Duration sessionTtl) {
         this.sessionTtl = sessionTtl;
+    }
+
+    public Duration getResetTokenTtl() {
+        return resetTokenTtl;
+    }
+
+    public void setResetTokenTtl(Duration resetTokenTtl) {
+        this.resetTokenTtl = resetTokenTtl;
     }
 
     public boolean isCookieSecure() {
