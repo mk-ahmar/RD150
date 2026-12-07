@@ -311,6 +311,72 @@ class GroupIntegrationTests {
                 ))))
             .andExpect(status().isNotFound());
 
+        // Non-admin Charlie cannot rename the group or remove admin access
+        mockMvc.perform(put("/api/groups/" + groupId + "/name")
+                .cookie(charlie.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\": \"Hijacked Name\"}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/groups/" + groupId + "/members/" + bob.id() + "/demote")
+                .cookie(charlie.cookie()))
+            .andExpect(status().isForbidden());
+
+        // Blank rename fails validation
+        mockMvc.perform(put("/api/groups/" + groupId + "/name")
+                .cookie(bob.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\": \"   \"}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors.name").isNotEmpty());
+
+        // Admin Bob renames the group
+        mockMvc.perform(put("/api/groups/" + groupId + "/name")
+                .cookie(bob.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\": \"  Sunday   Crew  \"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.group.name").value("Sunday Crew"));
+
+        mockMvc.perform(get("/api/groups").cookie(charlie.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.groups[0].name").value("Sunday Crew"));
+
+        // Promoted admin Bob cannot remove admin access from creator Alice or himself
+        mockMvc.perform(post("/api/groups/" + groupId + "/members/" + alice.id() + "/demote")
+                .cookie(bob.cookie()))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/groups/" + groupId + "/members/" + bob.id() + "/demote")
+                .cookie(bob.cookie()))
+            .andExpect(status().isBadRequest());
+
+        // Admin Alice removes Bob from admin post without removing him from the group
+        mockMvc.perform(post("/api/groups/" + groupId + "/members/" + bob.id() + "/demote")
+                .cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.group.memberCount").value(3))
+            .andExpect(jsonPath("$.group.members[1].userId").value(bob.id()))
+            .andExpect(jsonPath("$.group.members[1].role").value("MEMBER"));
+
+        // Demoted Bob can no longer rename the group or remove participants
+        mockMvc.perform(put("/api/groups/" + groupId + "/name")
+                .cookie(bob.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\": \"Should Fail\"}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/groups/" + groupId + "/members/" + charlie.id())
+                .cookie(bob.cookie()))
+            .andExpect(status().isForbidden());
+
+        // Admin Alice can re-promote Bob back to ADMIN
+        mockMvc.perform(post("/api/groups/" + groupId + "/members/" + bob.id() + "/promote")
+                .cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.group.members[1].userId").value(bob.id()))
+            .andExpect(jsonPath("$.group.members[1].role").value("ADMIN"));
+
         // Non-admin Charlie cannot remove participants
         mockMvc.perform(delete("/api/groups/" + groupId + "/members/" + bob.id())
                 .cookie(charlie.cookie()))

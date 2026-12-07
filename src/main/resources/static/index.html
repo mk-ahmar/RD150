@@ -650,69 +650,10 @@
                       <p class="sidebar-greeting" id="workspace-greeting">Hi,</p>
                       <p class="sidebar-handle" id="workspace-handle">@</p>
                     </div>
-                    <div class="sidebar-status-group">
-                      <button
-                        type="button"
-                        id="sound-toggle-btn"
-                        class="sound-toggle-btn"
-                        aria-label="Mute notification sounds"
-                        aria-pressed="false"
-                        title="Notification sound on"
-                      >
-                        <svg
-                          id="sound-icon-on"
-                          class="sound-icon"
-                          viewBox="0 0 20 20"
-                          fill="none"
-                          aria-hidden="true"
-                        >
-                          <path
-                            d="M3.5 8.2H6.5L10.5 4.8V15.2L6.5 11.8H3.5V8.2Z"
-                            stroke="currentColor"
-                            stroke-width="1.5"
-                            stroke-linejoin="round"
-                          />
-                          <path
-                            d="M13.2 7.4C14 8.2 14.4 9.1 14.4 10C14.4 10.9 14 11.8 13.2 12.6"
-                            stroke="currentColor"
-                            stroke-width="1.5"
-                            stroke-linecap="round"
-                          />
-                          <path
-                            d="M15.4 5.4C16.7 6.7 17.4 8.3 17.4 10C17.4 11.7 16.7 13.3 15.4 14.6"
-                            stroke="currentColor"
-                            stroke-width="1.5"
-                            stroke-linecap="round"
-                          />
-                        </svg>
-                        <svg
-                          id="sound-icon-muted"
-                          class="sound-icon"
-                          viewBox="0 0 20 20"
-                          fill="none"
-                          aria-hidden="true"
-                          hidden
-                        >
-                          <path
-                            d="M3.5 8.2H6.5L10.5 4.8V15.2L6.5 11.8H3.5V8.2Z"
-                            stroke="currentColor"
-                            stroke-width="1.5"
-                            stroke-linejoin="round"
-                          />
-                          <path
-                            d="M13.5 8L17 12M17 8L13.5 12"
-                            stroke="currentColor"
-                            stroke-width="1.5"
-                            stroke-linecap="round"
-                          />
-                        </svg>
-                        <span id="sound-toggle-label">Sound</span>
-                      </button>
-                      <span class="status-dot-label">
-                        <span class="status-dot" aria-hidden="true"></span>
-                        Online
-                      </span>
-                    </div>
+                    <span class="status-dot-label">
+                      <span class="status-dot" aria-hidden="true"></span>
+                      Online
+                    </span>
                   </div>
 
                   <div class="search-box">
@@ -946,7 +887,7 @@
       <footer class="site-footer">
         <div class="container footer-inner">
           <span>MONO</span>
-          <span>Monochrome Minimalist Interface</span>
+          <span>Copyright &copy; 2026 MD KASHF AHMAR. All rights reserved.</span>
         </div>
       </footer>
     </div>
@@ -1365,6 +1306,32 @@
         ></div>
 
         <div class="group-modal-body">
+          <div class="group-section-box" id="group-rename-section" hidden>
+            <div class="section-caption section-caption-tight">GROUP NAME</div>
+            <form id="group-rename-form" class="group-rename-form" novalidate>
+              <div class="group-rename-row">
+                <input
+                  id="group-rename-input"
+                  class="field-input"
+                  type="text"
+                  name="name"
+                  maxlength="80"
+                  placeholder="Enter group name"
+                  aria-label="Group name"
+                  required
+                />
+                <button
+                  type="submit"
+                  class="btn btn-outline btn-xs"
+                  id="group-rename-submit-btn"
+                >
+                  Rename
+                </button>
+              </div>
+              <span class="field-error" id="err-group-rename"></span>
+            </form>
+          </div>
+
           <div class="group-section-box">
             <div class="group-setting-row">
               <div>

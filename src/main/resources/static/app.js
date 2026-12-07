@@ -1,6 +1,5 @@
 const EMAIL_PATTERN = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
 const USERNAME_PATTERN = /^[a-z0-9_]{3,24}$/;
-const SOUND_MUTE_STORAGE_KEY = 'mono_sound_muted';
 let audioCtx = null;
 
 const state = {
@@ -25,7 +24,6 @@ const state = {
   groupFeedbackTimer: null,
   pendingResetToken: null,
   pendingResetEmail: '',
-  soundMuted: false,
   hasInitializedFriendBaseline: false,
   hasInitializedGroupBaseline: false,
   lastSeenFriendMsgKey: new Map(),
@@ -101,10 +99,6 @@ const elements = {
   metaCreatedAt: document.getElementById('meta-created-at'),
   workspaceGreeting: document.getElementById('workspace-greeting'),
   workspaceHandle: document.getElementById('workspace-handle'),
-  soundToggleBtn: document.getElementById('sound-toggle-btn'),
-  soundIconOn: document.getElementById('sound-icon-on'),
-  soundIconMuted: document.getElementById('sound-icon-muted'),
-  soundToggleLabel: document.getElementById('sound-toggle-label'),
   friendSearchInput: document.getElementById('friend-search-input'),
   friendSearchClear: document.getElementById('friend-search-clear'),
   searchResultsBox: document.getElementById('search-results-box'),
@@ -189,6 +183,10 @@ const elements = {
   groupInfoCloseBtn: document.getElementById('group-info-close-btn'),
   groupInfoAlert: document.getElementById('group-info-alert'),
   groupInfoFeedback: document.getElementById('group-info-feedback'),
+  groupRenameSection: document.getElementById('group-rename-section'),
+  groupRenameForm: document.getElementById('group-rename-form'),
+  groupRenameInput: document.getElementById('group-rename-input'),
+  groupRenameSubmitBtn: document.getElementById('group-rename-submit-btn'),
   groupMessagingStatusText: document.getElementById('group-messaging-status-text'),
   groupToggleMessagingBtn: document.getElementById('group-toggle-messaging-btn'),
   groupAddSection: document.getElementById('group-add-section'),
@@ -237,6 +235,13 @@ const createGroupFieldMap = {
   name: {
     input: elements.createGroupName,
     err: document.getElementById('err-create-group-name'),
+  },
+};
+
+const renameGroupFieldMap = {
+  name: {
+    input: elements.groupRenameInput,
+    err: document.getElementById('err-group-rename'),
   },
 };
 
@@ -467,8 +472,22 @@ function getGroupInitials(name = '') {
   return single.slice(0, 2).toUpperCase() || 'GR';
 }
 
+function configureAmbientAudioSession() {
+  try {
+    if (navigator.audioSession && 'type' in navigator.audioSession) {
+      if (navigator.audioSession.type === 'auto' || navigator.audioSession.type === 'playback') {
+        // 'ambient' follows device silent switches and does not interrupt background media.
+        navigator.audioSession.type = 'ambient';
+      }
+    }
+  } catch {
+    // Ignore when AudioSession API is unavailable or read-only.
+  }
+}
+
 function getAudioContext() {
   if (audioCtx) return audioCtx;
+  configureAmbientAudioSession();
   const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextCtor) return null;
   audioCtx = new AudioContextCtor();
@@ -499,7 +518,6 @@ function playTone(ctx, frequency, startTime, duration, peakGain) {
 }
 
 function playNotificationSound(kind = 'incoming') {
-  if (state.soundMuted) return;
   const nowMs = Date.now();
   if (kind === 'incoming' && nowMs - state.lastIncomingChimeAt < 400) {
     return;
@@ -524,44 +542,6 @@ function playNotificationSound(kind = 'incoming') {
     ctx.resume().then(trigger).catch(() => {});
   } else {
     trigger();
-  }
-}
-
-function loadSoundPreference() {
-  try {
-    state.soundMuted = window.localStorage?.getItem(SOUND_MUTE_STORAGE_KEY) === '1';
-  } catch {
-    state.soundMuted = false;
-  }
-  syncSoundToggleUi();
-}
-
-function syncSoundToggleUi() {
-  if (!elements.soundToggleBtn) return;
-  const muted = Boolean(state.soundMuted);
-  elements.soundToggleBtn.classList.toggle('is-muted', muted);
-  elements.soundToggleBtn.setAttribute('aria-pressed', String(muted));
-  elements.soundToggleBtn.setAttribute(
-    'aria-label',
-    muted ? 'Unmute notification sounds' : 'Mute notification sounds'
-  );
-  elements.soundToggleBtn.title = muted ? 'Notification sound muted' : 'Notification sound on';
-  elements.soundIconOn.hidden = muted;
-  elements.soundIconMuted.hidden = !muted;
-  elements.soundToggleLabel.textContent = muted ? 'Muted' : 'Sound';
-}
-
-function toggleSoundMuted() {
-  state.soundMuted = !state.soundMuted;
-  try {
-    window.localStorage?.setItem(SOUND_MUTE_STORAGE_KEY, state.soundMuted ? '1' : '0');
-  } catch {
-    // Ignore storage errors in restricted browsing modes.
-  }
-  syncSoundToggleUi();
-  if (!state.soundMuted) {
-    unlockNotificationAudio();
-    playNotificationSound('incoming');
   }
 }
 
@@ -2186,18 +2166,22 @@ function closeCreateGroupModal() {
   clearFormFeedback(createGroupFieldMap, elements.createGroupAlert);
 }
 
+function normalizeAndValidateGroupName(rawName) {
+  const name = rawName.trim().replace(/\s+/g, ' ');
+  if (!name) return { name, error: 'Group name is required.' };
+  if (name.length > 80) {
+    return { name, error: 'Group name must be 80 characters or fewer.' };
+  }
+  return { name, error: null };
+}
+
 async function handleCreateGroupSubmit(event) {
   event.preventDefault();
   clearFormFeedback(createGroupFieldMap, elements.createGroupAlert);
 
-  const name = elements.createGroupName.value.trim().replace(/\s+/g, ' ');
-  if (!name) {
-    applyFieldErrors(createGroupFieldMap, { name: 'Group name is required.' });
-    elements.createGroupName.focus();
-    return;
-  }
-  if (name.length > 80) {
-    applyFieldErrors(createGroupFieldMap, { name: 'Group name must be 80 characters or fewer.' });
+  const { name, error } = normalizeAndValidateGroupName(elements.createGroupName.value);
+  if (error) {
+    applyFieldErrors(createGroupFieldMap, { name: error });
     elements.createGroupName.focus();
     return;
   }
@@ -2243,6 +2227,8 @@ function closeGroupInfoModal() {
   elements.groupInfoAlert.textContent = '';
   elements.groupInfoFeedback.hidden = true;
   elements.groupInfoFeedback.textContent = '';
+  clearFormFeedback(renameGroupFieldMap, elements.groupInfoAlert);
+  elements.groupRenameForm.reset();
   state.activeGroupDetail = null;
 }
 
@@ -2269,6 +2255,11 @@ function renderGroupInfoModal(detail) {
   elements.groupInfoRoleTag.textContent = isAdmin ? 'GROUP · ADMIN' : 'GROUP · PARTICIPANT';
   elements.groupInfoTitle.textContent = detail.name;
   elements.groupMembersCount.textContent = String(detail.memberCount);
+
+  elements.groupRenameSection.hidden = !isAdmin;
+  if (isAdmin && document.activeElement !== elements.groupRenameInput) {
+    elements.groupRenameInput.value = detail.name || '';
+  }
 
   elements.groupMessagingStatusText.textContent = detail.messagingAllowed
     ? 'All participants can send messages.'
@@ -2325,6 +2316,12 @@ function renderGroupInfoModal(detail) {
             promoteGroupMember(detail.id, member)
           )
         );
+      } else if (!member.creator) {
+        badgesAndActions.push(
+          createActionBtn('Remove admin', 'btn-outline', () =>
+            demoteGroupMember(detail.id, member)
+          )
+        );
       }
       if (!member.creator) {
         badgesAndActions.push(
@@ -2363,12 +2360,51 @@ async function loadGroupDetail(groupId) {
 
 async function openGroupInfoModal() {
   if (!state.activeGroupId) return;
-  elements.groupInfoAlert.hidden = true;
-  elements.groupInfoAlert.textContent = '';
+  clearFormFeedback(renameGroupFieldMap, elements.groupInfoAlert);
   elements.groupInfoFeedback.hidden = true;
   elements.groupInfoFeedback.textContent = '';
   elements.groupInfoModal.hidden = false;
   await Promise.all([loadOverview(), loadGroupDetail(state.activeGroupId)]);
+}
+
+async function handleRenameGroupSubmit(event) {
+  event.preventDefault();
+  const groupId = state.activeGroupDetail?.id || state.activeGroupId;
+  if (!groupId) return;
+
+  clearFormFeedback(renameGroupFieldMap, elements.groupInfoAlert);
+  const { name, error } = normalizeAndValidateGroupName(elements.groupRenameInput.value);
+  if (error) {
+    applyFieldErrors(renameGroupFieldMap, { name: error });
+    elements.groupRenameInput.focus();
+    return;
+  }
+
+  setSubmitting(elements.groupRenameSubmitBtn, true, 'Rename', 'Saving…');
+  try {
+    const { ok, status, data } = await apiRequest(`/api/groups/${groupId}/name`, {
+      method: 'PUT',
+      body: JSON.stringify({ name }),
+    });
+    if (status === 401) {
+      closeGroupInfoModal();
+      showGuestState();
+      return;
+    }
+    if (!ok || !data?.group) {
+      if (data?.errors) applyFieldErrors(renameGroupFieldMap, data.errors);
+      showAlert(elements.groupInfoAlert, data?.error || 'Could not rename group.');
+      return;
+    }
+
+    elements.groupRenameInput.value = data.group.name;
+    showGroupInfoFeedback(`Group renamed to "${data.group.name}".`);
+    applyUpdatedGroupDetail(data.group);
+  } catch {
+    showAlert(elements.groupInfoAlert, 'Network error while renaming group.');
+  } finally {
+    setSubmitting(elements.groupRenameSubmitBtn, false, 'Rename', 'Saving…');
+  }
 }
 
 async function handleToggleGroupMessaging(groupId, nextAllowed) {
@@ -2412,73 +2448,73 @@ async function handleToggleGroupMessaging(groupId, nextAllowed) {
   }
 }
 
-async function addFriendToGroup(groupId, friend) {
+async function runGroupMemberAction({
+  url,
+  method,
+  body,
+  errorFallback,
+  networkError,
+  successMessage,
+}) {
   elements.groupInfoAlert.hidden = true;
   try {
-    const { ok, status, data } = await apiRequest(`/api/groups/${groupId}/members`, {
-      method: 'POST',
-      body: JSON.stringify({ userIds: [friend.id] }),
-    });
+    const options = body !== undefined ? { method, body: JSON.stringify(body) } : { method };
+    const { ok, status, data } = await apiRequest(url, options);
     if (status === 401) {
       closeGroupInfoModal();
       showGuestState();
       return;
     }
     if (!ok || !data?.group) {
-      showAlert(elements.groupInfoAlert, data?.error || 'Could not add participant.');
+      showAlert(elements.groupInfoAlert, data?.error || errorFallback);
       return;
     }
-    showGroupInfoFeedback(`Added @${friend.username} to the group.`);
+    showGroupInfoFeedback(successMessage);
     applyUpdatedGroupDetail(data.group);
   } catch {
-    showAlert(elements.groupInfoAlert, 'Network error while adding participant.');
+    showAlert(elements.groupInfoAlert, networkError);
   }
 }
 
-async function promoteGroupMember(groupId, member) {
-  elements.groupInfoAlert.hidden = true;
-  try {
-    const { ok, status, data } = await apiRequest(
-      `/api/groups/${groupId}/members/${member.userId}/promote`,
-      { method: 'POST' }
-    );
-    if (status === 401) {
-      closeGroupInfoModal();
-      showGuestState();
-      return;
-    }
-    if (!ok || !data?.group) {
-      showAlert(elements.groupInfoAlert, data?.error || 'Could not make participant admin.');
-      return;
-    }
-    showGroupInfoFeedback(`@${member.username} is now an admin.`);
-    applyUpdatedGroupDetail(data.group);
-  } catch {
-    showAlert(elements.groupInfoAlert, 'Network error while promoting participant.');
-  }
+function addFriendToGroup(groupId, friend) {
+  return runGroupMemberAction({
+    url: `/api/groups/${groupId}/members`,
+    method: 'POST',
+    body: { userIds: [friend.id] },
+    errorFallback: 'Could not add participant.',
+    networkError: 'Network error while adding participant.',
+    successMessage: `Added @${friend.username} to the group.`,
+  });
 }
 
-async function removeGroupMember(groupId, member) {
-  elements.groupInfoAlert.hidden = true;
-  try {
-    const { ok, status, data } = await apiRequest(
-      `/api/groups/${groupId}/members/${member.userId}`,
-      { method: 'DELETE' }
-    );
-    if (status === 401) {
-      closeGroupInfoModal();
-      showGuestState();
-      return;
-    }
-    if (!ok || !data?.group) {
-      showAlert(elements.groupInfoAlert, data?.error || 'Could not remove participant.');
-      return;
-    }
-    showGroupInfoFeedback(`Removed @${member.username} from the group.`);
-    applyUpdatedGroupDetail(data.group);
-  } catch {
-    showAlert(elements.groupInfoAlert, 'Network error while removing participant.');
-  }
+function promoteGroupMember(groupId, member) {
+  return runGroupMemberAction({
+    url: `/api/groups/${groupId}/members/${member.userId}/promote`,
+    method: 'POST',
+    errorFallback: 'Could not make participant admin.',
+    networkError: 'Network error while promoting participant.',
+    successMessage: `@${member.username} is now an admin.`,
+  });
+}
+
+function demoteGroupMember(groupId, member) {
+  return runGroupMemberAction({
+    url: `/api/groups/${groupId}/members/${member.userId}/demote`,
+    method: 'POST',
+    errorFallback: 'Could not remove admin access.',
+    networkError: 'Network error while removing admin access.',
+    successMessage: `Removed admin access from @${member.username}.`,
+  });
+}
+
+function removeGroupMember(groupId, member) {
+  return runGroupMemberAction({
+    url: `/api/groups/${groupId}/members/${member.userId}`,
+    method: 'DELETE',
+    errorFallback: 'Could not remove participant.',
+    networkError: 'Network error while removing participant.',
+    successMessage: `Removed @${member.username} from the group.`,
+  });
 }
 
 async function handleSendMessage(event) {
@@ -2714,6 +2750,7 @@ async function init() {
       closeGroupInfoModal();
     }
   });
+  elements.groupRenameForm.addEventListener('submit', handleRenameGroupSubmit);
   elements.groupToggleMessagingBtn.addEventListener('click', () => {
     if (!state.activeGroupDetail) return;
     handleToggleGroupMessaging(
@@ -2732,14 +2769,13 @@ async function init() {
     state.searchTimer = setTimeout(performSearch, 200);
   });
   elements.friendSearchClear.addEventListener('click', clearSearch);
-  elements.soundToggleBtn.addEventListener('click', toggleSoundMuted);
   elements.chatBackBtn.addEventListener('click', closeActiveChatMobile);
   elements.chatReplyCancelBtn.addEventListener('click', clearReplyTarget);
   elements.chatComposeForm.addEventListener('submit', handleSendMessage);
 
   document.addEventListener('pointerdown', unlockNotificationAudio, { passive: true });
   document.addEventListener('keydown', unlockNotificationAudio, { passive: true });
-  loadSoundPreference();
+  configureAmbientAudioSession();
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && state.user?.username) {
@@ -2763,6 +2799,7 @@ async function init() {
   wireClearOnInput(profileFieldMap, elements.profileAlert);
   wireClearOnInput(accountPasswordFieldMap, elements.accountPasswordAlert);
   wireClearOnInput(createGroupFieldMap, elements.createGroupAlert);
+  wireClearOnInput(renameGroupFieldMap, elements.groupInfoAlert);
   updateStrengthMeter();
 
   try {

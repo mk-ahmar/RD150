@@ -6,6 +6,7 @@ import com.rd150.webapp.dto.GroupDetailResponse;
 import com.rd150.webapp.dto.GroupMessageResponse;
 import com.rd150.webapp.dto.GroupMessagesPageResponse;
 import com.rd150.webapp.dto.GroupSummaryResponse;
+import com.rd150.webapp.dto.RenameGroupRequest;
 import com.rd150.webapp.dto.SendMessageRequest;
 import com.rd150.webapp.dto.UpdateGroupMessagingRequest;
 import com.rd150.webapp.model.UserAccount;
@@ -107,6 +108,20 @@ public class GroupController {
             .body(Map.of("group", updated));
     }
 
+    @PostMapping("/{groupId}/members/{userId}/demote")
+    public ResponseEntity<Map<String, Object>> demoteFromAdmin(
+        @PathVariable Long groupId,
+        @PathVariable Long userId,
+        HttpServletRequest servletRequest
+    ) {
+        UserAccount currentUser = currentUserResolver.requireWithUsername(servletRequest);
+        GroupDetailResponse updated = groupService.demoteFromAdmin(currentUser, groupId, userId);
+        return ResponseEntity
+            .ok()
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .body(Map.of("group", updated));
+    }
+
     @DeleteMapping("/{groupId}/members/{userId}")
     public ResponseEntity<Map<String, Object>> removeParticipant(
         @PathVariable Long groupId,
@@ -115,6 +130,20 @@ public class GroupController {
     ) {
         UserAccount currentUser = currentUserResolver.requireWithUsername(servletRequest);
         GroupDetailResponse updated = groupService.removeParticipant(currentUser, groupId, userId);
+        return ResponseEntity
+            .ok()
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .body(Map.of("group", updated));
+    }
+
+    @PutMapping("/{groupId}/name")
+    public ResponseEntity<Map<String, Object>> renameGroup(
+        @PathVariable Long groupId,
+        @Valid @RequestBody RenameGroupRequest request,
+        HttpServletRequest servletRequest
+    ) {
+        UserAccount currentUser = currentUserResolver.requireWithUsername(servletRequest);
+        GroupDetailResponse updated = groupService.renameGroup(currentUser, groupId, request);
         return ResponseEntity
             .ok()
             .header(HttpHeaders.CACHE_CONTROL, "no-store")

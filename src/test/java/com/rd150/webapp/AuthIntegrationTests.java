@@ -103,6 +103,10 @@ class AuthIntegrationTests {
             .andReturn();
 
         assertThat(indexResult.getResponse().getContentAsString()).contains("Create your account");
+        assertThat(indexResult.getResponse().getContentAsString()).contains("MD KASHF AHMAR");
+        assertThat(indexResult.getResponse().getContentAsString()).doesNotContain("sound-toggle-btn");
+        assertThat(indexResult.getResponse().getContentAsString())
+            .doesNotContain("Monochrome Minimalist Interface");
 
         mockMvc.perform(get("/styles.css"))
             .andExpect(status().isOk());

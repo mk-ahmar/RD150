@@ -7,6 +7,7 @@ import com.rd150.webapp.dto.GroupMemberResponse;
 import com.rd150.webapp.dto.GroupMessageResponse;
 import com.rd150.webapp.dto.GroupMessagesPageResponse;
 import com.rd150.webapp.dto.GroupSummaryResponse;
+import com.rd150.webapp.dto.RenameGroupRequest;
 import com.rd150.webapp.dto.SendMessageRequest;
 import com.rd150.webapp.dto.UpdateGroupMessagingRequest;
 import com.rd150.webapp.model.ChatGroup;
@@ -189,15 +190,7 @@ public class GroupService {
             actor.getId(),
             "Only group admins can make participants admin."
         );
-        if (targetUserId == null || targetUserId <= 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid participant user ID.");
-        }
-
-        GroupMember targetMember = groupMemberRepository
-            .findByGroupIdAndUserId(groupId, targetUserId)
-            .orElseThrow(() ->
-                new ApiException(HttpStatus.NOT_FOUND, "Participant not found in this group.")
-            );
+        GroupMember targetMember = requireTargetMember(groupId, targetUserId);
 
         if (targetMember.getRole() != GroupMemberRole.ADMIN) {
             targetMember.setRole(GroupMemberRole.ADMIN);
@@ -205,6 +198,51 @@ public class GroupService {
         }
 
         return buildGroupDetail(actorMember.getGroup(), actorMember);
+    }
+
+    /**
+     * Allow an admin to remove another non-creator admin's admin access while keeping them in the group.
+     */
+    @Transactional
+    public GroupDetailResponse demoteFromAdmin(
+        UserAccount actor,
+        Long groupId,
+        Long targetUserId
+    ) {
+        GroupMember actorMember = requireAdmin(
+            groupId,
+            actor.getId(),
+            "Only group admins can remove admin access."
+        );
+        if (targetUserId != null && targetUserId.equals(actor.getId())) {
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "You cannot remove your own admin access."
+            );
+        }
+
+        ChatGroup group = actorMember.getGroup();
+        GroupMember targetMember = requireTargetMember(group.getId(), targetUserId);
+
+        if (targetMember.getUser().getId().equals(group.getCreatedBy().getId())) {
+            throw new ApiException(
+                HttpStatus.FORBIDDEN,
+                "The group creator cannot be removed from the admin role."
+            );
+        }
+
+        if (targetMember.getRole() == GroupMemberRole.ADMIN) {
+            if (groupMemberRepository.countByGroupIdAndRole(group.getId(), GroupMemberRole.ADMIN) <= 1) {
+                throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "At least one admin must remain in the group."
+                );
+            }
+            targetMember.setRole(GroupMemberRole.MEMBER);
+            groupMemberRepository.saveAndFlush(targetMember);
+        }
+
+        return buildGroupDetail(group, actorMember);
     }
 
     /**
@@ -221,10 +259,7 @@ public class GroupService {
             actor.getId(),
             "Only group admins can remove participants."
         );
-        if (targetUserId == null || targetUserId <= 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid participant user ID.");
-        }
-        if (targetUserId.equals(actor.getId())) {
+        if (targetUserId != null && targetUserId.equals(actor.getId())) {
             throw new ApiException(
                 HttpStatus.BAD_REQUEST,
                 "You cannot remove yourself from the group."
@@ -232,13 +267,9 @@ public class GroupService {
         }
 
         ChatGroup group = actorMember.getGroup();
-        GroupMember targetMember = groupMemberRepository
-            .findByGroupIdAndUserId(group.getId(), targetUserId)
-            .orElseThrow(() ->
-                new ApiException(HttpStatus.NOT_FOUND, "Participant not found in this group.")
-            );
+        GroupMember targetMember = requireTargetMember(group.getId(), targetUserId);
 
-        if (targetUserId.equals(group.getCreatedBy().getId())) {
+        if (targetMember.getUser().getId().equals(group.getCreatedBy().getId())) {
             throw new ApiException(
                 HttpStatus.FORBIDDEN,
                 "The group creator cannot be removed from the group."
@@ -247,6 +278,27 @@ public class GroupService {
 
         groupMemberRepository.delete(targetMember);
         groupMemberRepository.flush();
+
+        return buildGroupDetail(group, actorMember);
+    }
+
+    /**
+     * Allow an admin to rename the group.
+     */
+    @Transactional
+    public GroupDetailResponse renameGroup(
+        UserAccount actor,
+        Long groupId,
+        RenameGroupRequest request
+    ) {
+        GroupMember actorMember = requireAdmin(
+            groupId,
+            actor.getId(),
+            "Only group admins can rename the group."
+        );
+        ChatGroup group = actorMember.getGroup();
+        group.setName(request.name());
+        chatGroupRepository.saveAndFlush(group);
 
         return buildGroupDetail(group, actorMember);
     }
@@ -381,6 +433,17 @@ public class GroupService {
             throw new ApiException(HttpStatus.FORBIDDEN, forbiddenMessage);
         }
         return member;
+    }
+
+    private GroupMember requireTargetMember(Long groupId, Long targetUserId) {
+        if (targetUserId == null || targetUserId <= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid participant user ID.");
+        }
+        return groupMemberRepository
+            .findByGroupIdAndUserId(groupId, targetUserId)
+            .orElseThrow(() ->
+                new ApiException(HttpStatus.NOT_FOUND, "Participant not found in this group.")
+            );
     }
 
     private UserAccount requireAcceptedFriend(Long actorId, Long targetUserId) {
