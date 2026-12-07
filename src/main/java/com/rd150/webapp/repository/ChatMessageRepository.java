@@ -4,6 +4,7 @@ import com.rd150.webapp.model.ChatMessage;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -17,23 +18,52 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
         left join fetch m.replyTo rt
         left join fetch rt.sender
         where m.chatRequest.id = :chatRequestId
-        order by m.id asc
+        order by m.id desc
         """)
-    List<ChatMessage> findByChatRequestIdOrderByIdAsc(@Param("chatRequestId") Long chatRequestId);
+    List<ChatMessage> findLatestByChatRequestId(
+        @Param("chatRequestId") Long chatRequestId,
+        Pageable pageable
+    );
 
     @Query("""
         select m from ChatMessage m
         join fetch m.sender
         left join fetch m.replyTo rt
         left join fetch rt.sender
-        where m.chatRequest.id = :chatRequestId
-          and m.id > :afterId
+        where m.chatRequest.id = :chatRequestId and m.id < :beforeId
+        order by m.id desc
+        """)
+    List<ChatMessage> findOlderByChatRequestId(
+        @Param("chatRequestId") Long chatRequestId,
+        @Param("beforeId") Long beforeId,
+        Pageable pageable
+    );
+
+    @Query("""
+        select m from ChatMessage m
+        join fetch m.sender
+        left join fetch m.replyTo rt
+        left join fetch rt.sender
+        where m.chatRequest.id = :chatRequestId and m.id > :afterId
         order by m.id asc
         """)
-    List<ChatMessage> findByChatRequestIdAndIdGreaterThanOrderByIdAsc(
+    List<ChatMessage> findNewerByChatRequestId(
         @Param("chatRequestId") Long chatRequestId,
-        @Param("afterId") Long afterId
+        @Param("afterId") Long afterId,
+        Pageable pageable
     );
+
+    @Query("""
+        select m from ChatMessage m
+        join fetch m.sender
+        where m.chatRequest.id in :requestIds
+          and m.id in (
+              select max(m2.id) from ChatMessage m2
+              where m2.chatRequest.id in :requestIds
+              group by m2.chatRequest.id
+          )
+        """)
+    List<ChatMessage> findLatestForRequests(@Param("requestIds") List<Long> requestIds);
 
     Optional<ChatMessage> findTopByChatRequestIdOrderByIdDesc(Long chatRequestId);
 

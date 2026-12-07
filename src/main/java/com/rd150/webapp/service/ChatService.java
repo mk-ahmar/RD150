@@ -10,13 +10,19 @@ import com.rd150.webapp.model.UserAccount;
 import com.rd150.webapp.repository.ChatMessageRepository;
 import com.rd150.webapp.repository.ChatRequestRepository;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ChatService {
+
+    private static final int MESSAGE_PAGE_SIZE = 100;
+    private static final int MESSAGE_FETCH_SIZE = MESSAGE_PAGE_SIZE + 1;
 
     private final ChatRequestRepository chatRequestRepository;
     private final ChatMessageRepository chatMessageRepository;
@@ -29,72 +35,71 @@ public class ChatService {
         this.chatMessageRepository = chatMessageRepository;
     }
 
-    /**
-     * Fetch messages with an accepted friend, record delivery for incoming messages,
-     * and return receipt watermarks for the caller's outgoing messages.
-     */
     @Transactional
     public ChatMessagesPageResponse getMessages(
         UserAccount currentUser,
         Long friendId,
-        Long afterId
+        Long afterId,
+        Long beforeId
     ) {
         ChatRequest chatRequest = requireAcceptedConnection(currentUser.getId(), friendId);
         chatMessageRepository.markConversationDelivered(
-            chatRequest.getId(),
-            currentUser.getId(),
-            Instant.now()
+            chatRequest.getId(), currentUser.getId(), Instant.now()
         );
 
-        List<ChatMessage> messages =
-            afterId != null && afterId > 0
-                ? chatMessageRepository.findByChatRequestIdAndIdGreaterThanOrderByIdAsc(
-                    chatRequest.getId(),
-                    afterId
-                )
-                : chatMessageRepository.findByChatRequestIdOrderByIdAsc(chatRequest.getId());
+        List<ChatMessage> messages;
+        boolean hasMoreOlder = false;
+        if (beforeId != null && beforeId > 0) {
+            messages = chatMessageRepository.findOlderByChatRequestId(
+                chatRequest.getId(), beforeId, PageRequest.of(0, MESSAGE_FETCH_SIZE)
+            );
+            hasMoreOlder = trimExtraAndReverse(messages);
+        } else if (afterId != null && afterId > 0) {
+            messages = chatMessageRepository.findNewerByChatRequestId(
+                chatRequest.getId(), afterId, PageRequest.of(0, MESSAGE_PAGE_SIZE)
+            );
+        } else {
+            messages = chatMessageRepository.findLatestByChatRequestId(
+                chatRequest.getId(), PageRequest.of(0, MESSAGE_FETCH_SIZE)
+            );
+            hasMoreOlder = trimExtraAndReverse(messages);
+        }
 
         Long deliveredUpToId = chatMessageRepository.findMaxDeliveredId(
-            chatRequest.getId(),
-            currentUser.getId()
+            chatRequest.getId(), currentUser.getId()
         );
         Long readUpToId = chatMessageRepository.findMaxReadId(
-            chatRequest.getId(),
-            currentUser.getId()
+            chatRequest.getId(), currentUser.getId()
         );
-
         return new ChatMessagesPageResponse(
             messages.stream().map(ChatMessageResponse::from).toList(),
             deliveredUpToId,
-            readUpToId
+            readUpToId,
+            hasMoreOlder
         );
     }
 
-    /**
-     * Mark incoming messages from the accepted friend as read (and delivered if not already).
-     */
+    private boolean trimExtraAndReverse(List<ChatMessage> descendingMessages) {
+        boolean hasMore = descendingMessages.size() > MESSAGE_PAGE_SIZE;
+        if (hasMore) {
+            descendingMessages.remove(descendingMessages.size() - 1);
+        }
+        Collections.reverse(descendingMessages);
+        return hasMore;
+    }
+
     @Transactional
     public int markRead(UserAccount currentUser, Long friendId, Long upToId) {
         ChatRequest chatRequest = requireAcceptedConnection(currentUser.getId(), friendId);
         Instant now = Instant.now();
         if (upToId != null && upToId > 0) {
             return chatMessageRepository.markUnreadInConversationUpTo(
-                chatRequest.getId(),
-                currentUser.getId(),
-                upToId,
-                now
+                chatRequest.getId(), currentUser.getId(), upToId, now
             );
         }
-        return chatMessageRepository.markAllUnreadInConversation(
-            chatRequest.getId(),
-            currentUser.getId(),
-            now
-        );
+        return chatMessageRepository.markAllUnreadInConversation(chatRequest.getId(), currentUser.getId(), now);
     }
 
-    /**
-     * Persist a new chat message sent to an accepted friend.
-     */
     @Transactional
     public ChatMessageResponse sendMessage(
         UserAccount currentUser,
@@ -110,22 +115,14 @@ public class ChatService {
     }
 
     private ChatMessage resolveReplyTarget(ChatRequest chatRequest, Long replyToMessageId) {
-        if (replyToMessageId == null) {
-            return null;
-        }
+        if (replyToMessageId == null) return null;
         if (replyToMessageId <= 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid reply message ID.");
         }
-        ChatMessage replyTo = chatMessageRepository
-            .findById(replyToMessageId)
-            .orElseThrow(() ->
-                new ApiException(HttpStatus.NOT_FOUND, "Reply target message not found.")
-            );
+        ChatMessage replyTo = chatMessageRepository.findById(replyToMessageId)
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Reply target message not found."));
         if (!replyTo.getChatRequest().getId().equals(chatRequest.getId())) {
-            throw new ApiException(
-                HttpStatus.FORBIDDEN,
-                "You can only reply to messages in this conversation."
-            );
+            throw new ApiException(HttpStatus.FORBIDDEN, "You can only reply to messages in this conversation.");
         }
         return replyTo;
     }
@@ -134,26 +131,16 @@ public class ChatService {
         if (friendId == null || friendId <= 0 || friendId.equals(currentUserId)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid friend user ID.");
         }
-
         long lowId = Math.min(currentUserId, friendId);
         long highId = Math.max(currentUserId, friendId);
-
-        ChatRequest chatRequest = chatRequestRepository
-            .findByUserLowIdAndUserHighId(lowId, highId)
-            .orElseThrow(() ->
-                new ApiException(
-                    HttpStatus.FORBIDDEN,
-                    "You can only chat after a chat request has been accepted."
-                )
-            );
-
-        if (chatRequest.getStatus() != ChatRequestStatus.ACCEPTED) {
-            throw new ApiException(
+        ChatRequest chatRequest = chatRequestRepository.findByUserLowIdAndUserHighId(lowId, highId)
+            .orElseThrow(() -> new ApiException(
                 HttpStatus.FORBIDDEN,
-                "You can only chat after the chat request is accepted."
-            );
+                "You can only chat after a chat request has been accepted."
+            ));
+        if (chatRequest.getStatus() != ChatRequestStatus.ACCEPTED) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "You can only chat after the chat request is accepted.");
         }
-
         return chatRequest;
     }
 }

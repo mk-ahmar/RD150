@@ -2,6 +2,7 @@ package com.rd150.webapp.repository;
 
 import com.rd150.webapp.model.GroupMember;
 import com.rd150.webapp.model.GroupMemberRole;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -20,7 +21,12 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, Long> 
 
     Optional<GroupMember> findByGroupIdAndUserId(Long groupId, Long userId);
 
+    List<GroupMember> findByGroupIdAndUserIdIn(Long groupId, Collection<Long> userIds);
+
     List<GroupMember> findByGroupIdOrderByJoinedAtAscIdAsc(Long groupId);
+
+    @Query("select m.group.id, count(m) from GroupMember m where m.group.id in :groupIds group by m.group.id")
+    List<Object[]> countMembersByGroupIds(@Param("groupIds") List<Long> groupIds);
 
     long countByGroupId(Long groupId);
 
