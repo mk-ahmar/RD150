@@ -30,12 +30,14 @@ public class FriendService {
     private final UserAccountRepository userRepository;
     private final ChatRequestRepository chatRequestRepository;
     private final ChatMessageRepository chatMessageRepository;
+    private final TypingStatusService typingStatusService;
 
     public FriendService(UserAccountRepository userRepository, ChatRequestRepository chatRequestRepository,
-        ChatMessageRepository chatMessageRepository) {
+        ChatMessageRepository chatMessageRepository, TypingStatusService typingStatusService) {
         this.userRepository = userRepository;
         this.chatRequestRepository = chatRequestRepository;
         this.chatMessageRepository = chatMessageRepository;
+        this.typingStatusService = typingStatusService;
     }
 
     @Transactional(readOnly = true)
@@ -146,11 +148,12 @@ public class FriendService {
     private FriendSummary toFriendSummary(ChatRequest req, Long myId, Optional<ChatMessage> lastMsg) {
         UserAccount friend = req.otherParty(myId);
         Instant connectedAt = req.getRespondedAt() != null ? req.getRespondedAt() : req.getCreatedAt();
+        boolean peerTyping = typingStatusService.isDirectPeerTyping(req.getId(), friend.getId());
         return new FriendSummary(req.getId(), PublicUserSummary.from(friend),
             lastMsg.map(ChatMessage::getContent).orElse(null),
             lastMsg.map(m -> m.getSender().getId()).orElse(null),
             lastMsg.map(m -> m.getReceiptStatus().name()).orElse(null),
-            lastMsg.map(ChatMessage::getCreatedAt).orElse(null), connectedAt);
+            lastMsg.map(ChatMessage::getCreatedAt).orElse(null), connectedAt, peerTyping);
     }
 
     private static UserSearchResult toSearchResult(Long myId, UserAccount candidate, ChatRequest req) {

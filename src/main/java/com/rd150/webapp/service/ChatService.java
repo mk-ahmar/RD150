@@ -26,13 +26,16 @@ public class ChatService {
 
     private final ChatRequestRepository chatRequestRepository;
     private final ChatMessageRepository chatMessageRepository;
+    private final TypingStatusService typingStatusService;
 
     public ChatService(
         ChatRequestRepository chatRequestRepository,
-        ChatMessageRepository chatMessageRepository
+        ChatMessageRepository chatMessageRepository,
+        TypingStatusService typingStatusService
     ) {
         this.chatRequestRepository = chatRequestRepository;
         this.chatMessageRepository = chatMessageRepository;
+        this.typingStatusService = typingStatusService;
     }
 
     @Transactional
@@ -43,9 +46,6 @@ public class ChatService {
         Long beforeId
     ) {
         ChatRequest chatRequest = requireAcceptedConnection(currentUser.getId(), friendId);
-        chatMessageRepository.markConversationDelivered(
-            chatRequest.getId(), currentUser.getId(), Instant.now()
-        );
 
         List<ChatMessage> messages;
         boolean hasMoreOlder = false;
@@ -65,17 +65,34 @@ public class ChatService {
             hasMoreOlder = trimExtraAndReverse(messages);
         }
 
-        Long deliveredUpToId = chatMessageRepository.findMaxDeliveredId(
+        boolean hasUndeliveredIncoming = messages.stream()
+            .anyMatch(msg ->
+                !msg.getSender().getId().equals(currentUser.getId()) && msg.getDeliveredAt() == null
+            );
+        if (hasUndeliveredIncoming) {
+            chatMessageRepository.markConversationDelivered(
+                chatRequest.getId(), currentUser.getId(), Instant.now()
+            );
+        }
+
+        long deliveredUpToId = 0L;
+        long readUpToId = 0L;
+        List<Object[]> watermarks = chatMessageRepository.findReceiptWatermarks(
             chatRequest.getId(), currentUser.getId()
         );
-        Long readUpToId = chatMessageRepository.findMaxReadId(
-            chatRequest.getId(), currentUser.getId()
-        );
+        if (!watermarks.isEmpty()) {
+            Object[] row = watermarks.get(0);
+            if (row[0] != null) deliveredUpToId = ((Number) row[0]).longValue();
+            if (row[1] != null) readUpToId = ((Number) row[1]).longValue();
+        }
+
+        boolean peerTyping = typingStatusService.isDirectPeerTyping(chatRequest.getId(), friendId);
         return new ChatMessagesPageResponse(
             messages.stream().map(ChatMessageResponse::from).toList(),
             deliveredUpToId,
             readUpToId,
-            hasMoreOlder
+            hasMoreOlder,
+            peerTyping
         );
     }
 
@@ -111,7 +128,14 @@ public class ChatService {
         ChatMessage saved = chatMessageRepository.save(
             new ChatMessage(chatRequest, currentUser, request.content(), replyTo, Instant.now())
         );
+        typingStatusService.clearDirectTyping(chatRequest.getId(), currentUser.getId());
         return ChatMessageResponse.from(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public void updateTypingStatus(UserAccount currentUser, Long friendId, boolean typing) {
+        ChatRequest chatRequest = requireAcceptedConnection(currentUser.getId(), friendId);
+        typingStatusService.setDirectTyping(chatRequest.getId(), currentUser.getId(), typing);
     }
 
     private ChatMessage resolveReplyTarget(ChatRequest chatRequest, Long replyToMessageId) {

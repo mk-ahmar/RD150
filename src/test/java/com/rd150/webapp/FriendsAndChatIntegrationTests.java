@@ -338,6 +338,45 @@ class FriendsAndChatIntegrationTests {
                     "replyToMessageId", secondMsgId
                 ))))
             .andExpect(status().isForbidden());
+
+        // Typing indicator lifecycle: unconnected user cannot signal typing; accepted friend sees peerTyping
+        mockMvc.perform(post("/api/chats/" + charlie.id() + "/typing")
+                .cookie(bob.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"typing\": true}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/chats/" + bob.id() + "/typing")
+                .cookie(alice.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"typing\": true}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.ok").value(true));
+
+        mockMvc.perform(get("/api/chats/" + alice.id() + "/messages").cookie(bob.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.peerTyping").value(true));
+
+        mockMvc.perform(get("/api/friends/requests").cookie(bob.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.friends[?(@.friend.username == 'alice_one')].peerTyping")
+                .value(org.hamcrest.Matchers.hasItem(true)));
+
+        // Alice still sees peerTyping=false because Bob is not typing
+        mockMvc.perform(get("/api/chats/" + bob.id() + "/messages").cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.peerTyping").value(false));
+
+        // Sending a message clears Alice's typing status immediately
+        mockMvc.perform(post("/api/chats/" + bob.id() + "/messages")
+                .cookie(alice.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\": \"Done typing\"}"))
+            .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/chats/" + alice.id() + "/messages").cookie(bob.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.peerTyping").value(false));
     }
 
     @Test

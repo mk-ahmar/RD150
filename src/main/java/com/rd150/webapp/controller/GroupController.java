@@ -8,6 +8,7 @@ import com.rd150.webapp.dto.GroupMessagesPageResponse;
 import com.rd150.webapp.dto.GroupSummaryResponse;
 import com.rd150.webapp.dto.RenameGroupRequest;
 import com.rd150.webapp.dto.SendMessageRequest;
+import com.rd150.webapp.dto.TypingStatusRequest;
 import com.rd150.webapp.dto.UpdateGroupMessagingRequest;
 import com.rd150.webapp.model.UserAccount;
 import com.rd150.webapp.service.CurrentUserResolver;
@@ -97,5 +98,10 @@ public class GroupController {
     public ResponseEntity<Map<String, Object>> sendMessage(@PathVariable Long groupId, @Valid @RequestBody SendMessageRequest request, HttpServletRequest servletRequest) {
         GroupMessageResponse created = groupService.sendMessage(currentUserResolver.requireWithUsername(servletRequest), groupId, request);
         return ResponseEntity.status(HttpStatus.CREATED).header(HttpHeaders.CACHE_CONTROL, "no-store").body(Map.of("message", created));
+    }
+    @PostMapping("/{groupId}/typing")
+    public ResponseEntity<Map<String, Object>> updateTyping(@PathVariable Long groupId, @Valid @RequestBody TypingStatusRequest request, HttpServletRequest servletRequest) {
+        groupService.updateTypingStatus(currentUserResolver.requireWithUsername(servletRequest), groupId, Boolean.TRUE.equals(request.typing()));
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(Map.of("ok", true));
     }
 }

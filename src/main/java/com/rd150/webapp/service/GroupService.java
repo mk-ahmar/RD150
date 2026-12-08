@@ -9,6 +9,7 @@ import com.rd150.webapp.dto.GroupMessagesPageResponse;
 import com.rd150.webapp.dto.GroupSummaryResponse;
 import com.rd150.webapp.dto.RenameGroupRequest;
 import com.rd150.webapp.dto.SendMessageRequest;
+import com.rd150.webapp.dto.TypingUserResponse;
 import com.rd150.webapp.dto.UpdateGroupMessagingRequest;
 import com.rd150.webapp.model.ChatGroup;
 import com.rd150.webapp.model.ChatRequest;
@@ -48,15 +49,17 @@ public class GroupService {
     private final GroupMessageRepository groupMessageRepository;
     private final ChatRequestRepository chatRequestRepository;
     private final UserAccountRepository userRepository;
+    private final TypingStatusService typingStatusService;
 
     public GroupService(ChatGroupRepository chatGroupRepository, GroupMemberRepository groupMemberRepository,
         GroupMessageRepository groupMessageRepository, ChatRequestRepository chatRequestRepository,
-        UserAccountRepository userRepository) {
+        UserAccountRepository userRepository, TypingStatusService typingStatusService) {
         this.chatGroupRepository = chatGroupRepository;
         this.groupMemberRepository = groupMemberRepository;
         this.groupMessageRepository = groupMessageRepository;
         this.chatRequestRepository = chatRequestRepository;
         this.userRepository = userRepository;
+        this.typingStatusService = typingStatusService;
     }
 
     @Transactional(readOnly = true)
@@ -77,7 +80,8 @@ public class GroupService {
         return memberships.stream().map(membership -> toSummary(
                 membership,
                 memberCounts.getOrDefault(membership.getGroup().getId(), 0L),
-                Optional.ofNullable(latestMessages.get(membership.getGroup().getId()))
+                Optional.ofNullable(latestMessages.get(membership.getGroup().getId())),
+                typingStatusService.getGroupTypers(membership.getGroup().getId(), currentUser.getId())
             ))
             .sorted(Comparator.comparing(
                 (GroupSummaryResponse g) -> g.lastMessageAt() != null ? g.lastMessageAt() : g.createdAt(),
@@ -184,6 +188,7 @@ public class GroupService {
         }
         groupMemberRepository.delete(targetMember);
         groupMemberRepository.flush();
+        typingStatusService.clearGroupTyping(group.getId(), targetUserId);
         return buildGroupDetail(group, actorMember);
     }
 
@@ -234,7 +239,8 @@ public class GroupService {
             .toList();
         return new GroupMessagesPageResponse(
             responseMessages, group.isMessagingAllowed(), actorMember.getRole().name(),
-            (int) groupMemberRepository.countByGroupId(group.getId()), hasMoreOlder
+            (int) groupMemberRepository.countByGroupId(group.getId()), hasMoreOlder,
+            typingStatusService.getGroupTypers(group.getId(), currentUser.getId())
         );
     }
 
@@ -256,7 +262,21 @@ public class GroupService {
         GroupMessage saved = groupMessageRepository.save(
             new GroupMessage(group, currentUser, request.content(), replyTo, Instant.now())
         );
+        typingStatusService.clearGroupTyping(group.getId(), currentUser.getId());
         return GroupMessageResponse.from(saved, actorMember.getRole().name());
+    }
+
+    @Transactional(readOnly = true)
+    public void updateTypingStatus(UserAccount currentUser, Long groupId, boolean typing) {
+        GroupMember actorMember = requireMembership(groupId, currentUser.getId());
+        ChatGroup group = actorMember.getGroup();
+        if (typing && !group.isMessagingAllowed() && !actorMember.isAdmin()) {
+            throw new ApiException(
+                HttpStatus.FORBIDDEN,
+                "Messaging in this group is currently restricted to admins."
+            );
+        }
+        typingStatusService.setGroupTyping(group.getId(), currentUser, typing);
     }
 
     private GroupMessage resolveReplyTarget(ChatGroup group, Long replyToMessageId) {
@@ -306,7 +326,7 @@ public class GroupService {
         return target;
     }
 
-    private GroupSummaryResponse toSummary(GroupMember membership, long memberCount, Optional<GroupMessage> lastMsg) {
+    private GroupSummaryResponse toSummary(GroupMember membership, long memberCount, Optional<GroupMessage> lastMsg, List<TypingUserResponse> typingUsers) {
         ChatGroup group = membership.getGroup();
         return new GroupSummaryResponse(
             group.getId(), group.getName(), group.getCreatedBy().getId(), group.isMessagingAllowed(),
@@ -315,7 +335,7 @@ public class GroupService {
             lastMsg.map(m -> m.getSender().getId()).orElse(null),
             lastMsg.map(m -> m.getSender().getUsername()).orElse(null),
             lastMsg.map(m -> m.getSender().getFullName()).orElse(null),
-            lastMsg.map(GroupMessage::getCreatedAt).orElse(null), group.getCreatedAt()
+            lastMsg.map(GroupMessage::getCreatedAt).orElse(null), group.getCreatedAt(), typingUsers
         );
     }
 

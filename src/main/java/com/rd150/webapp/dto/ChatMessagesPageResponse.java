@@ -6,6 +6,7 @@ public record ChatMessagesPageResponse(
     List<ChatMessageResponse> messages,
     Long deliveredUpToId,
     Long readUpToId,
-    boolean hasMoreOlder
+    boolean hasMoreOlder,
+    boolean peerTyping
 ) {
 }

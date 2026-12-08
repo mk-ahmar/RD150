@@ -4,6 +4,7 @@ import com.rd150.webapp.dto.ChatMessageResponse;
 import com.rd150.webapp.dto.ChatMessagesPageResponse;
 import com.rd150.webapp.dto.MarkReadRequest;
 import com.rd150.webapp.dto.SendMessageRequest;
+import com.rd150.webapp.dto.TypingStatusRequest;
 import com.rd150.webapp.model.UserAccount;
 import com.rd150.webapp.service.ChatService;
 import com.rd150.webapp.service.CurrentUserResolver;
@@ -80,5 +81,23 @@ public class ChatController {
             .ok()
             .header(HttpHeaders.CACHE_CONTROL, "no-store")
             .body(Map.of("readCount", readCount));
+    }
+
+    @PostMapping("/{friendId}/typing")
+    public ResponseEntity<Map<String, Object>> updateTyping(
+        @PathVariable Long friendId,
+        @Valid @RequestBody TypingStatusRequest request,
+        HttpServletRequest servletRequest
+    ) {
+        UserAccount currentUser = currentUserResolver.requireWithUsername(servletRequest);
+        chatService.updateTypingStatus(
+            currentUser,
+            friendId,
+            Boolean.TRUE.equals(request.typing())
+        );
+        return ResponseEntity
+            .ok()
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .body(Map.of("ok", true));
     }
 }

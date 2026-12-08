@@ -1,6 +1,7 @@
 package com.rd150.webapp.dto;
 
 import java.time.Instant;
+import java.util.List;
 
 public record GroupSummaryResponse(
     Long id,
@@ -14,6 +15,7 @@ public record GroupSummaryResponse(
     String lastMessageSenderUsername,
     String lastMessageSenderFullName,
     Instant lastMessageAt,
-    Instant createdAt
+    Instant createdAt,
+    List<TypingUserResponse> typingUsers
 ) {
 }

@@ -9,6 +9,7 @@ public record FriendSummary(
     Long lastMessageSenderId,
     String lastMessageStatus,
     Instant lastMessageAt,
-    Instant connectedAt
+    Instant connectedAt,
+    boolean peerTyping
 ) {
 }

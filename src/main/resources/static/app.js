@@ -8,9 +8,12 @@ const state = {
   groups: [],
   activeSidebarTab: 'friends',
   activeFriendId: null,
+  activeFriend: null,
+  activePeerTyping: false,
   activeGroupId: null,
   activeGroup: null,
   activeGroupDetail: null,
+  activeGroupTypingUsers: [],
   renderedMessageIds: new Set(),
   messageEls: new Map(),
   outgoingReceiptEls: new Map(),
@@ -18,6 +21,12 @@ const state = {
   oldestMessageId: 0,
   hasMoreOlder: false,
   isLoadingOlder: false,
+  chatFetchController: null,
+  friendChatCache: new Map(),
+  groupChatCache: new Map(),
+  overviewInFlight: false,
+  groupsInFlight: false,
+  messagesInFlight: false,
   replyTarget: null,
   highlightTimer: null,
   searchTimer: null,
@@ -25,6 +34,9 @@ const state = {
   messageTimer: null,
   feedbackTimer: null,
   groupFeedbackTimer: null,
+  typingStopTimer: null,
+  lastTypingSentAt: 0,
+  activeTypingTarget: null,
   pendingResetToken: null,
   pendingResetEmail: '',
   hasInitializedFriendBaseline: false,
@@ -135,6 +147,8 @@ const elements = {
   chatStatusPill: document.getElementById('chat-status-pill'),
   groupInfoBtn: document.getElementById('group-info-btn'),
   chatMessages: document.getElementById('chat-messages'),
+  chatTypingBar: document.getElementById('chat-typing-bar'),
+  chatTypingText: document.getElementById('chat-typing-text'),
   chatRestrictionBanner: document.getElementById('chat-restriction-banner'),
   chatRestrictionText: document.getElementById('chat-restriction-text'),
   bannerAllowMessagingBtn: document.getElementById('banner-allow-messaging-btn'),
@@ -405,21 +419,7 @@ function showLoadingState() {
   elements.workspaceView.hidden = true;
 }
 
-function showGuestState() {
-  stopPolling();
-  state.user = null;
-  state.overview = { incoming: [], outgoing: [], friends: [] };
-  state.groups = [];
-  state.activeFriendId = null;
-  state.activeGroupId = null;
-  state.activeGroup = null;
-  state.activeGroupDetail = null;
-  state.pendingResetToken = null;
-  state.pendingResetEmail = '';
-  state.hasInitializedFriendBaseline = false;
-  state.hasInitializedGroupBaseline = false;
-  state.lastSeenFriendMsgKey.clear();
-  state.lastSeenGroupMsgKey.clear();
+function resetActiveMessagesState({ loadingText = null } = {}) {
   state.renderedMessageIds.clear();
   state.messageEls.clear();
   state.outgoingReceiptEls.clear();
@@ -427,7 +427,46 @@ function showGuestState() {
   state.oldestMessageId = 0;
   state.hasMoreOlder = false;
   state.isLoadingOlder = false;
+  elements.chatMessages.textContent = '';
+  if (loadingText) {
+    const loading = document.createElement('p');
+    loading.className = 'chat-day-empty chat-day-loading';
+    loading.textContent = loadingText;
+    elements.chatMessages.appendChild(loading);
+  }
+}
+
+function showGuestState() {
+  stopPolling();
+  stopActiveTyping({ keepalive: false });
+  if (state.chatFetchController) {
+    state.chatFetchController.abort();
+    state.chatFetchController = null;
+  }
+  state.user = null;
+  state.overview = { incoming: [], outgoing: [], friends: [] };
+  state.groups = [];
+  state.activeFriendId = null;
+  state.activeFriend = null;
+  state.activePeerTyping = false;
+  state.activeGroupId = null;
+  state.activeGroup = null;
+  state.activeGroupDetail = null;
+  state.activeGroupTypingUsers = [];
+  state.friendChatCache.clear();
+  state.groupChatCache.clear();
+  state.overviewInFlight = false;
+  state.groupsInFlight = false;
+  state.messagesInFlight = false;
+  state.pendingResetToken = null;
+  state.pendingResetEmail = '';
+  state.hasInitializedFriendBaseline = false;
+  state.hasInitializedGroupBaseline = false;
+  state.lastSeenFriendMsgKey.clear();
+  state.lastSeenGroupMsgKey.clear();
+  resetActiveMessagesState();
   clearReplyTarget();
+  syncChatTypingUi();
 
   elements.body.dataset.authState = 'guest';
   elements.body.dataset.view = 'landing';
@@ -1306,15 +1345,21 @@ function renderOverview() {
 
     const preview = document.createElement('p');
     preview.className = 'friend-preview';
-    if (item.lastMessage && item.lastMessageSenderId === state.user?.id && item.lastMessageStatus) {
-      const receipt = createReceiptSpan(item.lastMessageStatus);
-      preview.appendChild(receipt);
-    }
     const previewText = document.createElement('span');
     previewText.className = 'friend-preview-text';
-    previewText.textContent = item.lastMessage
-      ? `@${friend.username} · ${item.lastMessage}`
-      : `@${friend.username} · Tap to start chatting`;
+
+    if (item.peerTyping) {
+      previewText.classList.add('is-typing-preview');
+      previewText.textContent = 'typing…';
+    } else {
+      if (item.lastMessage && item.lastMessageSenderId === state.user?.id && item.lastMessageStatus) {
+        const receipt = createReceiptSpan(item.lastMessageStatus);
+        preview.appendChild(receipt);
+      }
+      previewText.textContent = item.lastMessage
+        ? `@${friend.username} · ${item.lastMessage}`
+        : `@${friend.username} · Tap to start chatting`;
+    }
     preview.appendChild(previewText);
 
     meta.append(top, preview);
@@ -1351,43 +1396,57 @@ function renderOverview() {
 }
 
 async function loadOverview() {
-  if (!state.user?.username) return;
-  const { ok, status, data } = await apiRequest('/api/friends/requests', { method: 'GET' });
-  if (status === 401) {
-    showGuestState();
-    return;
-  }
-  if (!ok || !data) return;
-
-  let hasNewIncoming = false;
-  for (const item of data.friends || []) {
-    const friendId = item.friend?.id;
-    if (!friendId) continue;
-    const key = buildMessageActivityKey(
-      item.lastMessageAt,
-      item.lastMessageSenderId,
-      item.lastMessage
-    );
-    const prevKey = state.lastSeenFriendMsgKey.get(friendId) || '';
-    state.lastSeenFriendMsgKey.set(friendId, key);
-
-    if (
-      state.hasInitializedFriendBaseline &&
-      key &&
-      key !== prevKey &&
-      item.lastMessageSenderId !== state.user?.id &&
-      friendId !== state.activeFriendId
-    ) {
-      hasNewIncoming = true;
+  if (!state.user?.username || state.overviewInFlight) return;
+  state.overviewInFlight = true;
+  try {
+    const { ok, status, data } = await apiRequest('/api/friends/requests', { method: 'GET' });
+    if (status === 401) {
+      showGuestState();
+      return;
     }
-  }
-  state.hasInitializedFriendBaseline = true;
+    if (!ok || !data) return;
 
-  state.overview = data;
-  renderOverview();
+    let hasNewIncoming = false;
+    for (const item of data.friends || []) {
+      const friendId = item.friend?.id;
+      if (!friendId) continue;
+      if (friendId === state.activeFriendId) {
+        state.activeFriend = item.friend;
+        state.activePeerTyping = Boolean(item.peerTyping);
+      }
+      const key = buildMessageActivityKey(
+        item.lastMessageAt,
+        item.lastMessageSenderId,
+        item.lastMessage
+      );
+      const prevKey = state.lastSeenFriendMsgKey.get(friendId) || '';
+      state.lastSeenFriendMsgKey.set(friendId, key);
 
-  if (hasNewIncoming) {
-    playNotificationSound('incoming');
+      if (
+        state.hasInitializedFriendBaseline &&
+        key &&
+        key !== prevKey &&
+        item.lastMessageSenderId !== state.user?.id &&
+        friendId !== state.activeFriendId
+      ) {
+        hasNewIncoming = true;
+      }
+    }
+    state.hasInitializedFriendBaseline = true;
+
+    state.overview = data;
+    renderOverview();
+    if (state.activeFriendId) {
+      syncChatTypingUi();
+    }
+
+    if (hasNewIncoming) {
+      playNotificationSound('incoming');
+    }
+  } catch {
+    // Ignore transient network errors; next poll retries automatically.
+  } finally {
+    state.overviewInFlight = false;
   }
 }
 
@@ -1738,12 +1797,203 @@ async function markConversationRead(friendId, upToId = null) {
   }
 }
 
+function upsertChatCache(cacheMap, chatId, incomingMessages = [], meta = {}, { reset = false } = {}) {
+  if (!chatId) return;
+  const prev = !reset ? cacheMap.get(chatId) : null;
+  const byId = new Map();
+  if (prev?.messages) {
+    for (const msg of prev.messages) {
+      byId.set(msg.id, msg);
+    }
+  }
+  for (const msg of incomingMessages) {
+    byId.set(msg.id, msg);
+  }
+  const merged = Array.from(byId.values()).sort((a, b) => a.id - b.id);
+  const capped = merged.length > 250 ? merged.slice(merged.length - 250) : merged;
+  cacheMap.set(chatId, {
+    ...(prev || {}),
+    ...meta,
+    messages: capped,
+  });
+}
+
+function renderCachedConversation(cacheEntry, { isGroup = false, emptyText = '' } = {}) {
+  resetActiveMessagesState();
+  const messages = cacheEntry?.messages || [];
+  state.hasMoreOlder = Boolean(cacheEntry?.hasMoreOlder);
+
+  if (messages.length === 0) {
+    if (emptyText) {
+      const empty = document.createElement('p');
+      empty.className = 'chat-day-empty';
+      empty.textContent = emptyText;
+      elements.chatMessages.appendChild(empty);
+    }
+    return;
+  }
+
+  for (const msg of messages) {
+    renderMessageRow(msg, { isGroup });
+  }
+  syncOlderMessagesControl(isGroup);
+  if (!isGroup) {
+    syncOutgoingReceipts(cacheEntry?.deliveredUpToId || 0, cacheEntry?.readUpToId || 0);
+  }
+  scrollChatToBottom();
+}
+
+function formatTypingNamesLabel(users = [], { concise = false } = {}) {
+  if (!users || users.length === 0) return '';
+  if (users.length === 1) {
+    const user = users[0];
+    const display = concise ? `@${user.username}` : user.fullName || `@${user.username}`;
+    return `${display} is typing…`;
+  }
+  if (concise) {
+    return `${users.length} people are typing…`;
+  }
+  const firstName = (u) => (u.fullName || u.username || '').trim().split(/\s+/)[0] || `@${u.username}`;
+  if (users.length === 2) {
+    return `${firstName(users[0])} and ${firstName(users[1])} are typing…`;
+  }
+  const extra = users.length - 2;
+  return `${firstName(users[0])}, ${firstName(users[1])} and ${extra} other${extra === 1 ? '' : 's'} are typing…`;
+}
+
+function syncChatTypingUi() {
+  if (state.activeFriendId && state.activeFriend) {
+    if (state.activePeerTyping) {
+      elements.chatPeerHandle.textContent = 'typing…';
+      elements.chatPeerHandle.classList.add('is-typing');
+      elements.chatTypingText.textContent = `${state.activeFriend.fullName} is typing…`;
+      elements.chatTypingBar.hidden = false;
+    } else {
+      elements.chatPeerHandle.textContent = `@${state.activeFriend.username}`;
+      elements.chatPeerHandle.classList.remove('is-typing');
+      elements.chatTypingBar.hidden = true;
+      elements.chatTypingText.textContent = '';
+    }
+    return;
+  }
+
+  if (state.activeGroupId && state.activeGroup) {
+    const group = state.activeGroup;
+    const isAdmin = group.myRole === 'ADMIN';
+    const participantLabel = `${group.memberCount} participant${group.memberCount === 1 ? '' : 's'}`;
+    const users = state.activeGroupTypingUsers || [];
+    if (users.length > 0) {
+      elements.chatPeerHandle.textContent = formatTypingNamesLabel(users, { concise: true });
+      elements.chatPeerHandle.classList.add('is-typing');
+      elements.chatTypingText.textContent = formatTypingNamesLabel(users, { concise: false });
+      elements.chatTypingBar.hidden = false;
+    } else {
+      elements.chatPeerHandle.textContent = `${participantLabel} · ${isAdmin ? 'Admin' : 'Participant'}`;
+      elements.chatPeerHandle.classList.remove('is-typing');
+      elements.chatTypingBar.hidden = true;
+      elements.chatTypingText.textContent = '';
+    }
+    return;
+  }
+
+  elements.chatPeerHandle.classList.remove('is-typing');
+  elements.chatTypingBar.hidden = true;
+  elements.chatTypingText.textContent = '';
+}
+
+function getCurrentTypingTarget() {
+  if (state.activeGroupId) {
+    if (elements.chatComposeForm.hidden) return null;
+    return { kind: 'group', id: state.activeGroupId };
+  }
+  if (state.activeFriendId) {
+    return { kind: 'friend', id: state.activeFriendId };
+  }
+  return null;
+}
+
+function sendTypingSignal(target, typing, { keepalive = false } = {}) {
+  if (!target?.id || !state.user?.username) return;
+  const url =
+    target.kind === 'group'
+      ? `/api/groups/${target.id}/typing`
+      : `/api/chats/${target.id}/typing`;
+  fetch(url, {
+    method: 'POST',
+    credentials: 'same-origin',
+    keepalive,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ typing: Boolean(typing) }),
+  }).catch(() => {
+    // Ephemeral typing notifications degrade silently on transient errors.
+  });
+}
+
+function stopActiveTyping({ keepalive = false, sendNetwork = true } = {}) {
+  clearTimeout(state.typingStopTimer);
+  state.typingStopTimer = null;
+  const previous = state.activeTypingTarget;
+  state.activeTypingTarget = null;
+  state.lastTypingSentAt = 0;
+  if (sendNetwork && previous) {
+    sendTypingSignal(previous, false, { keepalive });
+  }
+}
+
+function handleChatComposerInput() {
+  const target = getCurrentTypingTarget();
+  if (!target) {
+    stopActiveTyping();
+    return;
+  }
+
+  const hasText = elements.chatInput.value.trim().length > 0;
+  if (!hasText) {
+    stopActiveTyping();
+    return;
+  }
+
+  const now = Date.now();
+  const sameTarget =
+    state.activeTypingTarget &&
+    state.activeTypingTarget.kind === target.kind &&
+    state.activeTypingTarget.id === target.id;
+  if (!sameTarget && state.activeTypingTarget) {
+    sendTypingSignal(state.activeTypingTarget, false);
+  }
+  if (!sameTarget || now - state.lastTypingSentAt >= 1800) {
+    state.activeTypingTarget = target;
+    state.lastTypingSentAt = now;
+    sendTypingSignal(target, true);
+  }
+
+  clearTimeout(state.typingStopTimer);
+  state.typingStopTimer = setTimeout(() => {
+    stopActiveTyping();
+  }, 2200);
+}
+
 async function loadMessages(friendId, { incremental = false, beforeId = null } = {}) {
   if (!friendId || state.activeFriendId !== friendId) return;
   const isOlderLoad = Number.isFinite(beforeId) && beforeId > 0;
+  const isFullLoad = !incremental && !isOlderLoad;
+  if (incremental && state.messagesInFlight) return;
+
+  if (incremental) {
+    state.messagesInFlight = true;
+  }
   if (isOlderLoad) {
     state.isLoadingOlder = true;
     syncOlderMessagesControl(false);
+  }
+
+  let controller = null;
+  if (isFullLoad) {
+    if (state.chatFetchController) {
+      state.chatFetchController.abort();
+    }
+    controller = new AbortController();
+    state.chatFetchController = controller;
   }
 
   let query = '';
@@ -1755,10 +2005,25 @@ async function loadMessages(friendId, { incremental = false, beforeId = null } =
 
   let res;
   try {
-    res = await apiRequest(`/api/chats/${friendId}/messages${query}`, { method: 'GET' });
+    res = await apiRequest(`/api/chats/${friendId}/messages${query}`, {
+      method: 'GET',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+    if (isFullLoad && state.activeFriendId === friendId) {
+      resetActiveMessagesState({ loadingText: 'Could not load messages. Waiting to retry…' });
+    }
+    return;
   } finally {
     if (isOlderLoad) {
       state.isLoadingOlder = false;
+    }
+    if (incremental) {
+      state.messagesInFlight = false;
+    }
+    if (controller && state.chatFetchController === controller) {
+      state.chatFetchController = null;
     }
   }
   const { ok, status, data } = res;
@@ -1770,20 +2035,32 @@ async function loadMessages(friendId, { incremental = false, beforeId = null } =
   if (state.activeFriendId !== friendId) return;
   if (!ok || !data) {
     if (isOlderLoad) syncOlderMessagesControl(false);
+    else if (isFullLoad) {
+      resetActiveMessagesState({ loadingText: 'Could not load messages.' });
+    }
     return;
   }
 
-  const messages = data.messages || [];
-  const shouldScroll = !incremental && !isOlderLoad ? true : incremental && isNearBottom(elements.chatMessages);
+  state.activePeerTyping = Boolean(data.peerTyping);
+  syncChatTypingUi();
 
-  if (!incremental && !isOlderLoad) {
-    elements.chatMessages.textContent = '';
-    state.renderedMessageIds.clear();
-    state.messageEls.clear();
-    state.outgoingReceiptEls.clear();
-    state.lastMessageId = 0;
-    state.oldestMessageId = 0;
+  const messages = data.messages || [];
+  const shouldScroll = isFullLoad ? true : incremental && isNearBottom(elements.chatMessages);
+
+  if (isFullLoad) {
+    resetActiveMessagesState();
     state.hasMoreOlder = Boolean(data.hasMoreOlder);
+    upsertChatCache(
+      state.friendChatCache,
+      friendId,
+      messages,
+      {
+        deliveredUpToId: data.deliveredUpToId || 0,
+        readUpToId: data.readUpToId || 0,
+        hasMoreOlder: Boolean(data.hasMoreOlder),
+      },
+      { reset: true }
+    );
 
     if (messages.length === 0) {
       const empty = document.createElement('p');
@@ -1794,6 +2071,14 @@ async function loadMessages(friendId, { incremental = false, beforeId = null } =
     }
   } else if (isOlderLoad) {
     state.hasMoreOlder = Boolean(data.hasMoreOlder);
+    upsertChatCache(state.friendChatCache, friendId, messages, {
+      hasMoreOlder: Boolean(data.hasMoreOlder),
+    });
+  } else if (messages.length > 0 || state.friendChatCache.has(friendId)) {
+    upsertChatCache(state.friendChatCache, friendId, messages, {
+      deliveredUpToId: data.deliveredUpToId || 0,
+      readUpToId: data.readUpToId || 0,
+    });
   }
 
   const prevScrollHeight = elements.chatMessages.scrollHeight;
@@ -1846,16 +2131,26 @@ async function loadMessages(friendId, { incremental = false, beforeId = null } =
 }
 
 function openChatWithFriend(friend) {
+  if (state.activeFriendId === friend.id && !state.activeGroupId) {
+    elements.workspaceShell.classList.add('has-active-chat');
+    elements.chatInput.focus();
+    return;
+  }
+
+  stopActiveTyping();
+  if (state.chatFetchController) {
+    state.chatFetchController.abort();
+    state.chatFetchController = null;
+  }
+  state.messagesInFlight = false;
+
   state.activeGroupId = null;
   state.activeGroup = null;
+  state.activeGroupTypingUsers = [];
   state.activeFriendId = friend.id;
-  state.renderedMessageIds.clear();
-  state.messageEls.clear();
-  state.outgoingReceiptEls.clear();
-  state.lastMessageId = 0;
-  state.oldestMessageId = 0;
-  state.hasMoreOlder = false;
-  state.isLoadingOlder = false;
+  state.activeFriend = friend;
+  const overviewItem = (state.overview.friends || []).find((i) => i.friend?.id === friend.id);
+  state.activePeerTyping = Boolean(overviewItem?.peerTyping);
   clearReplyTarget();
 
   elements.chatEmptyState.hidden = true;
@@ -1866,7 +2161,6 @@ function openChatWithFriend(friend) {
   elements.chatPeerAvatar.classList.remove('is-group');
   elements.chatPeerAvatar.textContent = getInitials(friend.firstName, friend.lastName);
   elements.chatPeerName.textContent = friend.fullName;
-  elements.chatPeerHandle.textContent = `@${friend.username}`;
   elements.chatStatusPill.textContent = 'CONNECTED';
   elements.groupInfoBtn.hidden = true;
   elements.chatRestrictionBanner.hidden = true;
@@ -1874,10 +2168,21 @@ function openChatWithFriend(friend) {
   elements.chatLockedBar.hidden = true;
   elements.chatComposeForm.hidden = false;
   elements.chatInput.placeholder = `Message @${friend.username}…`;
+  syncChatTypingUi();
+
+  const cached = state.friendChatCache.get(friend.id);
+  if (cached) {
+    renderCachedConversation(cached, {
+      isGroup: false,
+      emptyText: 'You are connected. Send the first message below.',
+    });
+  } else {
+    resetActiveMessagesState({ loadingText: 'Loading messages…' });
+  }
 
   renderOverview();
   renderGroups();
-  loadMessages(friend.id, { incremental: false });
+  loadMessages(friend.id, { incremental: Boolean(cached) });
   startMessagePolling();
   elements.chatInput.focus();
 }
@@ -1893,24 +2198,30 @@ function showGroupInfoFeedback(message) {
 }
 
 function handleRemovedFromActiveGroup(message) {
-  const wasActive = Boolean(state.activeGroupId);
+  const prevGroupId = state.activeGroupId;
+  const wasActive = Boolean(prevGroupId);
+  if (prevGroupId) {
+    state.groupChatCache.delete(prevGroupId);
+  }
+  stopActiveTyping();
+  if (state.chatFetchController) {
+    state.chatFetchController.abort();
+    state.chatFetchController = null;
+  }
+  state.messagesInFlight = false;
   state.activeGroupId = null;
   state.activeGroup = null;
   state.activeGroupDetail = null;
+  state.activeGroupTypingUsers = [];
   state.pendingResetToken = null;
   state.pendingResetEmail = '';
   state.hasInitializedFriendBaseline = false;
   state.hasInitializedGroupBaseline = false;
   state.lastSeenFriendMsgKey.clear();
   state.lastSeenGroupMsgKey.clear();
-  state.renderedMessageIds.clear();
-  state.messageEls.clear();
-  state.outgoingReceiptEls.clear();
-  state.lastMessageId = 0;
-  state.oldestMessageId = 0;
-  state.hasMoreOlder = false;
-  state.isLoadingOlder = false;
+  resetActiveMessagesState();
   clearReplyTarget();
+  syncChatTypingUi();
   clearInterval(state.messageTimer);
   state.messageTimer = null;
 
@@ -1961,7 +2272,10 @@ function renderGroups() {
     const previewText = document.createElement('span');
     previewText.className = 'friend-preview-text';
 
-    if (group.lastMessage) {
+    if (group.typingUsers && group.typingUsers.length > 0) {
+      previewText.classList.add('is-typing-preview');
+      previewText.textContent = formatTypingNamesLabel(group.typingUsers, { concise: true });
+    } else if (group.lastMessage) {
       const senderPrefix =
         group.lastMessageSenderId === state.user?.id
           ? 'You'
@@ -1981,55 +2295,63 @@ function renderGroups() {
 }
 
 async function loadGroups() {
-  if (!state.user?.username) return;
-  const { ok, status, data } = await apiRequest('/api/groups', { method: 'GET' });
-  if (status === 401) {
-    showGuestState();
-    return;
-  }
-  if (!ok || !data) return;
-
-  const groups = data.groups || [];
-  let hasNewIncoming = false;
-  for (const group of groups) {
-    const key = buildMessageActivityKey(
-      group.lastMessageAt,
-      group.lastMessageSenderId,
-      group.lastMessage
-    );
-    const prevKey = state.lastSeenGroupMsgKey.get(group.id) || '';
-    state.lastSeenGroupMsgKey.set(group.id, key);
-
-    if (
-      state.hasInitializedGroupBaseline &&
-      key &&
-      key !== prevKey &&
-      group.lastMessageSenderId !== state.user?.id &&
-      group.id !== state.activeGroupId
-    ) {
-      hasNewIncoming = true;
-    }
-  }
-  state.hasInitializedGroupBaseline = true;
-
-  state.groups = groups;
-  renderGroups();
-
-  if (hasNewIncoming) {
-    playNotificationSound('incoming');
-  }
-
-  if (state.activeGroupId) {
-    const updated = state.groups.find((g) => g.id === state.activeGroupId);
-    if (!updated) {
-      handleRemovedFromActiveGroup('You are no longer a participant in that group.');
+  if (!state.user?.username || state.groupsInFlight) return;
+  state.groupsInFlight = true;
+  try {
+    const { ok, status, data } = await apiRequest('/api/groups', { method: 'GET' });
+    if (status === 401) {
+      showGuestState();
       return;
     }
-    state.activeGroup = updated;
-    syncActiveGroupHeaderAndComposer();
-    if (!elements.groupInfoModal.hidden) {
-      loadGroupDetail(state.activeGroupId);
+    if (!ok || !data) return;
+
+    const groups = data.groups || [];
+    let hasNewIncoming = false;
+    for (const group of groups) {
+      const key = buildMessageActivityKey(
+        group.lastMessageAt,
+        group.lastMessageSenderId,
+        group.lastMessage
+      );
+      const prevKey = state.lastSeenGroupMsgKey.get(group.id) || '';
+      state.lastSeenGroupMsgKey.set(group.id, key);
+
+      if (
+        state.hasInitializedGroupBaseline &&
+        key &&
+        key !== prevKey &&
+        group.lastMessageSenderId !== state.user?.id &&
+        group.id !== state.activeGroupId
+      ) {
+        hasNewIncoming = true;
+      }
     }
+    state.hasInitializedGroupBaseline = true;
+
+    state.groups = groups;
+    renderGroups();
+
+    if (hasNewIncoming) {
+      playNotificationSound('incoming');
+    }
+
+    if (state.activeGroupId) {
+      const updated = state.groups.find((g) => g.id === state.activeGroupId);
+      if (!updated) {
+        handleRemovedFromActiveGroup('You are no longer a participant in that group.');
+        return;
+      }
+      state.activeGroup = updated;
+      state.activeGroupTypingUsers = updated.typingUsers || [];
+      syncActiveGroupHeaderAndComposer();
+      if (!elements.groupInfoModal.hidden) {
+        loadGroupDetail(state.activeGroupId);
+      }
+    }
+  } catch {
+    // Ignore transient network errors; next poll retries automatically.
+  } finally {
+    state.groupsInFlight = false;
   }
 }
 
@@ -2038,12 +2360,10 @@ function syncActiveGroupHeaderAndComposer() {
   if (!group) return;
 
   const isAdmin = group.myRole === 'ADMIN';
-  const participantLabel = `${group.memberCount} participant${group.memberCount === 1 ? '' : 's'}`;
 
   elements.chatPeerAvatar.classList.add('is-group');
   elements.chatPeerAvatar.textContent = getGroupInitials(group.name);
   elements.chatPeerName.textContent = group.name;
-  elements.chatPeerHandle.textContent = `${participantLabel} · ${isAdmin ? 'Admin' : 'Participant'}`;
   elements.chatStatusPill.textContent = group.messagingAllowed ? 'EVERYONE' : 'ADMINS ONLY';
   elements.groupInfoBtn.hidden = false;
 
@@ -2065,6 +2385,7 @@ function syncActiveGroupHeaderAndComposer() {
     elements.chatInput.placeholder = `Message ${group.name} (admins only)…`;
   } else {
     elements.chatActive.classList.add('is-compose-locked');
+    stopActiveTyping();
     clearReplyTarget();
     elements.chatRestrictionBanner.hidden = true;
     elements.bannerAllowMessagingBtn.hidden = true;
@@ -2072,6 +2393,8 @@ function syncActiveGroupHeaderAndComposer() {
     elements.chatLockedBar.hidden = false;
     elements.chatLockedText.textContent = 'Only group admins can send messages right now.';
   }
+
+  syncChatTypingUi();
 }
 
 function appendGroupMessageElement(msg, options = {}) {
@@ -2081,9 +2404,24 @@ function appendGroupMessageElement(msg, options = {}) {
 async function loadGroupMessages(groupId, { incremental = false, beforeId = null } = {}) {
   if (!groupId || state.activeGroupId !== groupId) return;
   const isOlderLoad = Number.isFinite(beforeId) && beforeId > 0;
+  const isFullLoad = !incremental && !isOlderLoad;
+  if (incremental && state.messagesInFlight) return;
+
+  if (incremental) {
+    state.messagesInFlight = true;
+  }
   if (isOlderLoad) {
     state.isLoadingOlder = true;
     syncOlderMessagesControl(true);
+  }
+
+  let controller = null;
+  if (isFullLoad) {
+    if (state.chatFetchController) {
+      state.chatFetchController.abort();
+    }
+    controller = new AbortController();
+    state.chatFetchController = controller;
   }
 
   let query = '';
@@ -2095,10 +2433,25 @@ async function loadGroupMessages(groupId, { incremental = false, beforeId = null
 
   let res;
   try {
-    res = await apiRequest(`/api/groups/${groupId}/messages${query}`, { method: 'GET' });
+    res = await apiRequest(`/api/groups/${groupId}/messages${query}`, {
+      method: 'GET',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+    if (isFullLoad && state.activeGroupId === groupId) {
+      resetActiveMessagesState({ loadingText: 'Could not load messages. Waiting to retry…' });
+    }
+    return;
   } finally {
     if (isOlderLoad) {
       state.isLoadingOlder = false;
+    }
+    if (incremental) {
+      state.messagesInFlight = false;
+    }
+    if (controller && state.chatFetchController === controller) {
+      state.chatFetchController = null;
     }
   }
   const { ok, status, data } = res;
@@ -2115,9 +2468,13 @@ async function loadGroupMessages(groupId, { incremental = false, beforeId = null
   }
   if (!ok || !data) {
     if (isOlderLoad) syncOlderMessagesControl(true);
+    else if (isFullLoad) {
+      resetActiveMessagesState({ loadingText: 'Could not load messages.' });
+    }
     return;
   }
 
+  state.activeGroupTypingUsers = data.typingUsers || [];
   if (state.activeGroup) {
     state.activeGroup = {
       ...state.activeGroup,
@@ -2126,19 +2483,28 @@ async function loadGroupMessages(groupId, { incremental = false, beforeId = null
       memberCount: data.memberCount,
     };
     syncActiveGroupHeaderAndComposer();
+  } else {
+    syncChatTypingUi();
   }
 
   const messages = data.messages || [];
-  const shouldScroll = !incremental && !isOlderLoad ? true : incremental && isNearBottom(elements.chatMessages);
+  const shouldScroll = isFullLoad ? true : incremental && isNearBottom(elements.chatMessages);
 
-  if (!incremental && !isOlderLoad) {
-    elements.chatMessages.textContent = '';
-    state.renderedMessageIds.clear();
-    state.messageEls.clear();
-    state.outgoingReceiptEls.clear();
-    state.lastMessageId = 0;
-    state.oldestMessageId = 0;
+  if (isFullLoad) {
+    resetActiveMessagesState();
     state.hasMoreOlder = Boolean(data.hasMoreOlder);
+    upsertChatCache(
+      state.groupChatCache,
+      groupId,
+      messages,
+      {
+        messagingAllowed: data.messagingAllowed,
+        myRole: data.myRole,
+        memberCount: data.memberCount,
+        hasMoreOlder: Boolean(data.hasMoreOlder),
+      },
+      { reset: true }
+    );
 
     if (messages.length === 0) {
       const empty = document.createElement('p');
@@ -2149,6 +2515,18 @@ async function loadGroupMessages(groupId, { incremental = false, beforeId = null
     }
   } else if (isOlderLoad) {
     state.hasMoreOlder = Boolean(data.hasMoreOlder);
+    upsertChatCache(state.groupChatCache, groupId, messages, {
+      messagingAllowed: data.messagingAllowed,
+      myRole: data.myRole,
+      memberCount: data.memberCount,
+      hasMoreOlder: Boolean(data.hasMoreOlder),
+    });
+  } else if (messages.length > 0 || state.groupChatCache.has(groupId)) {
+    upsertChatCache(state.groupChatCache, groupId, messages, {
+      messagingAllowed: data.messagingAllowed,
+      myRole: data.myRole,
+      memberCount: data.memberCount,
+    });
   }
 
   const prevScrollHeight = elements.chatMessages.scrollHeight;
@@ -2191,16 +2569,27 @@ async function loadGroupMessages(groupId, { incremental = false, beforeId = null
 }
 
 function openChatWithGroup(group) {
+  if (state.activeGroupId === group.id && !state.activeFriendId) {
+    elements.workspaceShell.classList.add('has-active-chat');
+    if (!elements.chatComposeForm.hidden) {
+      elements.chatInput.focus();
+    }
+    return;
+  }
+
+  stopActiveTyping();
+  if (state.chatFetchController) {
+    state.chatFetchController.abort();
+    state.chatFetchController = null;
+  }
+  state.messagesInFlight = false;
+
   state.activeFriendId = null;
+  state.activeFriend = null;
+  state.activePeerTyping = false;
   state.activeGroupId = group.id;
   state.activeGroup = { ...group };
-  state.renderedMessageIds.clear();
-  state.messageEls.clear();
-  state.outgoingReceiptEls.clear();
-  state.lastMessageId = 0;
-  state.oldestMessageId = 0;
-  state.hasMoreOlder = false;
-  state.isLoadingOlder = false;
+  state.activeGroupTypingUsers = group.typingUsers || [];
   clearReplyTarget();
 
   elements.chatEmptyState.hidden = true;
@@ -2208,9 +2597,20 @@ function openChatWithGroup(group) {
   elements.workspaceShell.classList.add('has-active-chat');
 
   syncActiveGroupHeaderAndComposer();
+
+  const cached = state.groupChatCache.get(group.id);
+  if (cached) {
+    renderCachedConversation(cached, {
+      isGroup: true,
+      emptyText: 'Group created. Start the conversation below.',
+    });
+  } else {
+    resetActiveMessagesState({ loadingText: 'Loading messages…' });
+  }
+
   renderOverview();
   renderGroups();
-  loadGroupMessages(group.id, { incremental: false });
+  loadGroupMessages(group.id, { incremental: Boolean(cached) });
   startMessagePolling();
   if (!elements.chatComposeForm.hidden) {
     elements.chatInput.focus();
@@ -2218,10 +2618,20 @@ function openChatWithGroup(group) {
 }
 
 function closeActiveChatMobile() {
+  stopActiveTyping();
+  if (state.chatFetchController) {
+    state.chatFetchController.abort();
+    state.chatFetchController = null;
+  }
+  state.messagesInFlight = false;
   state.activeFriendId = null;
+  state.activeFriend = null;
+  state.activePeerTyping = false;
   state.activeGroupId = null;
   state.activeGroup = null;
+  state.activeGroupTypingUsers = [];
   clearReplyTarget();
+  syncChatTypingUi();
   clearInterval(state.messageTimer);
   state.messageTimer = null;
   elements.workspaceShell.classList.remove('has-active-chat');
@@ -2666,7 +3076,9 @@ async function handleSendMessage(event) {
       }
 
       elements.chatInput.value = '';
+      stopActiveTyping({ sendNetwork: false });
       clearReplyTarget();
+      upsertChatCache(state.groupChatCache, groupId, [data.message]);
       state.lastSeenGroupMsgKey.set(
         groupId,
         buildMessageActivityKey(
@@ -2712,7 +3124,9 @@ async function handleSendMessage(event) {
     }
 
     elements.chatInput.value = '';
+    stopActiveTyping({ sendNetwork: false });
     clearReplyTarget();
+    upsertChatCache(state.friendChatCache, friendId, [data.message]);
     state.lastSeenFriendMsgKey.set(
       friendId,
       buildMessageActivityKey(data.message.createdAt, data.message.senderId, data.message.content)
@@ -2740,7 +3154,7 @@ function startWorkspacePolling() {
       loadOverview();
       loadGroups();
     }
-  }, 3000);
+  }, 2500);
 }
 
 function startMessagePolling() {
@@ -2752,7 +3166,7 @@ function startMessagePolling() {
     } else if (state.activeFriendId) {
       loadMessages(state.activeFriendId, { incremental: true });
     }
-  }, 1200);
+  }, 900);
 }
 
 async function init() {
@@ -2890,14 +3304,19 @@ async function init() {
   elements.friendSearchClear.addEventListener('click', clearSearch);
   elements.chatBackBtn.addEventListener('click', closeActiveChatMobile);
   elements.chatReplyCancelBtn.addEventListener('click', clearReplyTarget);
+  elements.chatInput.addEventListener('input', handleChatComposerInput);
   elements.chatComposeForm.addEventListener('submit', handleSendMessage);
 
   document.addEventListener('pointerdown', unlockNotificationAudio, { passive: true });
   document.addEventListener('keydown', unlockNotificationAudio, { passive: true });
   configureAmbientAudioSession();
 
+  window.addEventListener('pagehide', () => stopActiveTyping({ keepalive: true }));
+
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && state.user?.username) {
+    if (document.visibilityState === 'hidden') {
+      stopActiveTyping({ keepalive: true });
+    } else if (document.visibilityState === 'visible' && state.user?.username) {
       loadOverview();
       loadGroups();
       if (state.activeGroupId) {

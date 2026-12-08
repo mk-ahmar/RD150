@@ -131,25 +131,14 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     );
 
     @Query("""
-        select coalesce(max(m.id), 0)
+        select
+            max(case when m.deliveredAt is not null then m.id end),
+            max(case when m.readAt is not null then m.id end)
         from ChatMessage m
         where m.chatRequest.id = :chatRequestId
           and m.sender.id = :senderId
-          and m.deliveredAt is not null
         """)
-    Long findMaxDeliveredId(
-        @Param("chatRequestId") Long chatRequestId,
-        @Param("senderId") Long senderId
-    );
-
-    @Query("""
-        select coalesce(max(m.id), 0)
-        from ChatMessage m
-        where m.chatRequest.id = :chatRequestId
-          and m.sender.id = :senderId
-          and m.readAt is not null
-        """)
-    Long findMaxReadId(
+    List<Object[]> findReceiptWatermarks(
         @Param("chatRequestId") Long chatRequestId,
         @Param("senderId") Long senderId
     );

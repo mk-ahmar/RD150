@@ -7,6 +7,7 @@ public record GroupMessagesPageResponse(
     boolean messagingAllowed,
     String myRole,
     int memberCount,
-    boolean hasMoreOlder
+    boolean hasMoreOlder,
+    List<TypingUserResponse> typingUsers
 ) {
 }

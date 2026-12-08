@@ -105,6 +105,7 @@ class AuthIntegrationTests {
 
         assertThat(indexResult.getResponse().getContentAsString()).contains("Create your account");
         assertThat(indexResult.getResponse().getContentAsString()).contains("MD KASHF AHMAR");
+        assertThat(indexResult.getResponse().getContentAsString()).contains("chat-typing-bar");
         assertThat(indexResult.getResponse().getContentAsString()).doesNotContain("sound-toggle-btn");
         assertThat(indexResult.getResponse().getContentAsString())
             .doesNotContain("Monochrome Minimalist Interface");
@@ -127,7 +128,10 @@ class AuthIntegrationTests {
             .contains("async function loadGroupMessages")
             .contains("handleRenameGroupSubmit")
             .contains("/demote")
-            .contains("configureAmbientAudioSession");
+            .contains("configureAmbientAudioSession")
+            .contains("handleChatComposerInput")
+            .contains("friendChatCache")
+            .contains("AbortController");
     }
 
     @Test

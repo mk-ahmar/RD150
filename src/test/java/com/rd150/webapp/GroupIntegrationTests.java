@@ -251,11 +251,17 @@ class GroupIntegrationTests {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.group.messagingAllowed").value(false));
 
-        // Regular participant Charlie cannot send messages while revoked
+        // Regular participant Charlie cannot send messages or signal typing while revoked
         mockMvc.perform(post("/api/groups/" + groupId + "/messages")
                 .cookie(charlie.cookie())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"content\": \"Trying while revoked\"}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/groups/" + groupId + "/typing")
+                .cookie(charlie.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"typing\": true}"))
             .andExpect(status().isForbidden());
 
         // Admins Alice and Bob can still message while restricted to admins
@@ -310,6 +316,52 @@ class GroupIntegrationTests {
                     "replyToMessageId", 999999L
                 ))))
             .andExpect(status().isNotFound());
+
+        // Group typing indicator lifecycle: non-member Dana is forbidden; members & admins publish typingUsers
+        mockMvc.perform(post("/api/groups/" + groupId + "/typing")
+                .cookie(dana.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"typing\": true}"))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/groups/" + groupId + "/typing")
+                .cookie(bob.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"typing\": true}"))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/groups/" + groupId + "/typing")
+                .cookie(charlie.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"typing\": true}"))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/groups/" + groupId + "/messages").cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.typingUsers.length()").value(2))
+            .andExpect(jsonPath("$.typingUsers[0].username").value("bob_grp"))
+            .andExpect(jsonPath("$.typingUsers[1].username").value("charlie_grp"));
+
+        mockMvc.perform(get("/api/groups").cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.groups[0].typingUsers.length()").value(2));
+
+        // Sending a message clears Charlie's typing indicator automatically; explicit false clears Bob's
+        mockMvc.perform(post("/api/groups/" + groupId + "/messages")
+                .cookie(charlie.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\": \"Finished group thought\"}"))
+            .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/groups/" + groupId + "/typing")
+                .cookie(bob.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"typing\": false}"))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/groups/" + groupId + "/messages").cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.typingUsers.length()").value(0));
 
         // Non-admin Charlie cannot rename the group or remove admin access
         mockMvc.perform(put("/api/groups/" + groupId + "/name")
@@ -415,7 +467,7 @@ class GroupIntegrationTests {
         // Remaining members still see Charlie's past messages intact
         mockMvc.perform(get("/api/groups/" + groupId + "/messages").cookie(alice.cookie()))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.messages.length()").value(3))
+            .andExpect(jsonPath("$.messages.length()").value(4))
             .andExpect(jsonPath("$.hasMoreOlder").value(false))
             .andExpect(jsonPath("$.messages[0].senderRole").value("FORMER_MEMBER"));
 
