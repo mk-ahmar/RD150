@@ -6,6 +6,7 @@ import com.rd150.webapp.dto.SendMessageRequest;
 import com.rd150.webapp.model.ChatMessage;
 import com.rd150.webapp.model.ChatRequest;
 import com.rd150.webapp.model.ChatRequestStatus;
+import com.rd150.webapp.model.PresenceStatus;
 import com.rd150.webapp.model.UserAccount;
 import com.rd150.webapp.repository.ChatMessageRepository;
 import com.rd150.webapp.repository.ChatRequestRepository;
@@ -27,15 +28,18 @@ public class ChatService {
     private final ChatRequestRepository chatRequestRepository;
     private final ChatMessageRepository chatMessageRepository;
     private final TypingStatusService typingStatusService;
+    private final PresenceService presenceService;
 
     public ChatService(
         ChatRequestRepository chatRequestRepository,
         ChatMessageRepository chatMessageRepository,
-        TypingStatusService typingStatusService
+        TypingStatusService typingStatusService,
+        PresenceService presenceService
     ) {
         this.chatRequestRepository = chatRequestRepository;
         this.chatMessageRepository = chatMessageRepository;
         this.typingStatusService = typingStatusService;
+        this.presenceService = presenceService;
     }
 
     @Transactional
@@ -87,12 +91,14 @@ public class ChatService {
         }
 
         boolean peerTyping = typingStatusService.isDirectPeerTyping(chatRequest.getId(), friendId);
+        PresenceStatus peerStatus = presenceService.resolveStatus(friendId);
         return new ChatMessagesPageResponse(
             messages.stream().map(ChatMessageResponse::from).toList(),
             deliveredUpToId,
             readUpToId,
             hasMoreOlder,
-            peerTyping
+            peerTyping,
+            peerStatus.name()
         );
     }
 
@@ -129,6 +135,7 @@ public class ChatService {
             new ChatMessage(chatRequest, currentUser, request.content(), replyTo, Instant.now())
         );
         typingStatusService.clearDirectTyping(chatRequest.getId(), currentUser.getId());
+        presenceService.markOnline(currentUser.getId());
         return ChatMessageResponse.from(saved);
     }
 
@@ -136,6 +143,9 @@ public class ChatService {
     public void updateTypingStatus(UserAccount currentUser, Long friendId, boolean typing) {
         ChatRequest chatRequest = requireAcceptedConnection(currentUser.getId(), friendId);
         typingStatusService.setDirectTyping(chatRequest.getId(), currentUser.getId(), typing);
+        if (typing) {
+            presenceService.markOnline(currentUser.getId());
+        }
     }
 
     private ChatMessage resolveReplyTarget(ChatRequest chatRequest, Long replyToMessageId) {

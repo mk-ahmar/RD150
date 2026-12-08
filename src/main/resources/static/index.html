@@ -650,9 +650,13 @@
                       <p class="sidebar-greeting" id="workspace-greeting">Hi,</p>
                       <p class="sidebar-handle" id="workspace-handle">@</p>
                     </div>
-                    <span class="status-dot-label">
-                      <span class="status-dot" aria-hidden="true"></span>
-                      Online
+                    <span class="status-dot-label" id="my-status-badge" title="Online">
+                      <span
+                        class="presence-badge is-inline is-online"
+                        id="my-status-indicator"
+                        aria-hidden="true"
+                      ></span>
+                      <span id="my-status-text">Online</span>
                     </span>
                   </div>
 
@@ -807,7 +811,14 @@
                       >
                         ←
                       </button>
-                      <div class="avatar-circle" id="chat-peer-avatar" aria-hidden="true"></div>
+                      <div class="avatar-wrap">
+                        <div class="avatar-circle" id="chat-peer-avatar" aria-hidden="true"></div>
+                        <span
+                          class="presence-badge is-offline"
+                          id="chat-peer-presence"
+                          hidden
+                        ></span>
+                      </div>
                       <div class="chat-peer-meta">
                         <h2 class="chat-peer-name" id="chat-peer-name"></h2>
                         <span class="chat-peer-handle" id="chat-peer-handle"></span>

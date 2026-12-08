@@ -1,5 +1,7 @@
 const EMAIL_PATTERN = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
 const USERNAME_PATTERN = /^[a-z0-9_]{3,24}$/;
+const PRESENCE_IDLE_TIMEOUT_MS = 60000;
+const PRESENCE_HEARTBEAT_MS = 20000;
 let audioCtx = null;
 
 const state = {
@@ -37,6 +39,11 @@ const state = {
   typingStopTimer: null,
   lastTypingSentAt: 0,
   activeTypingTarget: null,
+  myPresenceStatus: 'ONLINE',
+  lastActivityAt: Date.now(),
+  presenceTimer: null,
+  lastPresenceSentAt: 0,
+  lastMouseActivityAt: 0,
   pendingResetToken: null,
   pendingResetEmail: '',
   hasInitializedFriendBaseline: false,
@@ -114,6 +121,9 @@ const elements = {
   metaCreatedAt: document.getElementById('meta-created-at'),
   workspaceGreeting: document.getElementById('workspace-greeting'),
   workspaceHandle: document.getElementById('workspace-handle'),
+  myStatusBadge: document.getElementById('my-status-badge'),
+  myStatusIndicator: document.getElementById('my-status-indicator'),
+  myStatusText: document.getElementById('my-status-text'),
   friendSearchInput: document.getElementById('friend-search-input'),
   friendSearchClear: document.getElementById('friend-search-clear'),
   searchResultsBox: document.getElementById('search-results-box'),
@@ -142,6 +152,7 @@ const elements = {
   chatActive: document.getElementById('chat-active'),
   chatBackBtn: document.getElementById('chat-back-btn'),
   chatPeerAvatar: document.getElementById('chat-peer-avatar'),
+  chatPeerPresence: document.getElementById('chat-peer-presence'),
   chatPeerName: document.getElementById('chat-peer-name'),
   chatPeerHandle: document.getElementById('chat-peer-handle'),
   chatStatusPill: document.getElementById('chat-status-pill'),
@@ -403,9 +414,11 @@ function setSidebarTab(tab) {
 function stopPolling() {
   clearInterval(state.overviewTimer);
   clearInterval(state.messageTimer);
+  clearInterval(state.presenceTimer);
   clearTimeout(state.searchTimer);
   state.overviewTimer = null;
   state.messageTimer = null;
+  state.presenceTimer = null;
   state.searchTimer = null;
 }
 
@@ -595,6 +608,145 @@ function buildMessageActivityKey(timestamp, senderId, content) {
   return `${timestamp || ''}|${senderId || ''}|${content || ''}`;
 }
 
+function normalizePresenceStatus(status) {
+  if (status === 'ONLINE' || status === 'AWAY') return status;
+  return 'OFFLINE';
+}
+
+function formatPresenceLabel(status) {
+  const normalized = normalizePresenceStatus(status);
+  if (normalized === 'ONLINE') return 'Online';
+  if (normalized === 'AWAY') return 'Away';
+  return 'Offline';
+}
+
+function createPresenceCrossSvg() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'presence-cross-icon');
+  svg.setAttribute('viewBox', '0 0 12 12');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M3.2 3.2L8.8 8.8M8.8 3.2L3.2 8.8');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.8');
+  path.setAttribute('stroke-linecap', 'round');
+
+  svg.appendChild(path);
+  return svg;
+}
+
+function applyPresenceBadgeState(badgeEl, status) {
+  if (!badgeEl) return;
+  const normalized = normalizePresenceStatus(status);
+  const label = formatPresenceLabel(normalized);
+  badgeEl.classList.remove('is-online', 'is-away', 'is-offline');
+  badgeEl.classList.add(`is-${normalized.toLowerCase()}`);
+  badgeEl.title = label;
+  badgeEl.setAttribute('aria-label', label);
+  badgeEl.textContent = '';
+  if (normalized === 'OFFLINE') {
+    badgeEl.appendChild(createPresenceCrossSvg());
+  }
+}
+
+function createPresenceBadge(status, { inline = false } = {}) {
+  const badge = document.createElement('span');
+  badge.className = `presence-badge${inline ? ' is-inline' : ''}`;
+  applyPresenceBadgeState(badge, status);
+  return badge;
+}
+
+function syncOwnPresenceUi() {
+  if (!elements.myStatusIndicator || !elements.myStatusText) return;
+  const status = state.myPresenceStatus === 'AWAY' ? 'AWAY' : 'ONLINE';
+  const label = formatPresenceLabel(status);
+  applyPresenceBadgeState(elements.myStatusIndicator, status);
+  elements.myStatusText.textContent = label;
+  if (elements.myStatusBadge) {
+    elements.myStatusBadge.title = label;
+  }
+}
+
+function syncActivePeerPresenceUi(status) {
+  if (!state.activeFriendId) {
+    if (elements.chatPeerPresence) {
+      elements.chatPeerPresence.hidden = true;
+    }
+    return;
+  }
+  const normalized = normalizePresenceStatus(status);
+  if (elements.chatPeerPresence) {
+    elements.chatPeerPresence.hidden = false;
+    applyPresenceBadgeState(elements.chatPeerPresence, normalized);
+  }
+  elements.chatStatusPill.textContent = '';
+  elements.chatStatusPill.append(
+    createPresenceBadge(normalized, { inline: true }),
+    document.createTextNode(formatPresenceLabel(normalized).toUpperCase())
+  );
+}
+
+function sendPresenceSignal(active, { keepalive = false } = {}) {
+  if (!state.user?.username) return;
+  state.lastPresenceSentAt = Date.now();
+  fetch('/api/users/presence', {
+    method: 'POST',
+    credentials: 'same-origin',
+    keepalive,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ active: Boolean(active) }),
+  }).catch(() => {
+    // Ephemeral presence heartbeat degrades cleanly on transient network failures.
+  });
+}
+
+function recordUserActivity({ forceSend = false } = {}) {
+  state.lastActivityAt = Date.now();
+  if (!state.user?.username || document.visibilityState !== 'visible') return;
+  if (state.myPresenceStatus !== 'ONLINE' || forceSend) {
+    state.myPresenceStatus = 'ONLINE';
+    syncOwnPresenceUi();
+    sendPresenceSignal(true);
+  }
+}
+
+function setOwnPresenceAway({ keepalive = false } = {}) {
+  if (!state.user?.username) return;
+  if (state.myPresenceStatus !== 'AWAY') {
+    state.myPresenceStatus = 'AWAY';
+    syncOwnPresenceUi();
+  }
+  sendPresenceSignal(false, { keepalive });
+}
+
+function startPresenceTracking() {
+  clearInterval(state.presenceTimer);
+  state.lastActivityAt = Date.now();
+  state.myPresenceStatus = document.visibilityState === 'visible' ? 'ONLINE' : 'AWAY';
+  syncOwnPresenceUi();
+  sendPresenceSignal(state.myPresenceStatus === 'ONLINE');
+
+  state.presenceTimer = setInterval(() => {
+    if (!state.user?.username) return;
+    const isAway =
+      document.visibilityState !== 'visible' ||
+      Date.now() - state.lastActivityAt >= PRESENCE_IDLE_TIMEOUT_MS;
+    const nextStatus = isAway ? 'AWAY' : 'ONLINE';
+    if (nextStatus !== state.myPresenceStatus) {
+      state.myPresenceStatus = nextStatus;
+      syncOwnPresenceUi();
+      sendPresenceSignal(!isAway);
+    } else if (
+      nextStatus === 'ONLINE' &&
+      Date.now() - state.lastPresenceSentAt >= PRESENCE_HEARTBEAT_MS
+    ) {
+      sendPresenceSignal(true);
+    }
+  }, 5000);
+}
+
 function showAuthenticatedState(user, subtitleText) {
   state.user = user;
   const displayName = user.fullName || `${user.firstName} ${user.lastName}`.trim();
@@ -641,6 +793,7 @@ function showAuthenticatedState(user, subtitleText) {
   elements.workspaceGreeting.textContent = displayName;
   elements.workspaceHandle.textContent = `@${user.username}`;
 
+  startPresenceTracking();
   startWorkspacePolling();
 }
 
@@ -1226,15 +1379,22 @@ function createPersonRow(person, actionButtons) {
   const info = document.createElement('div');
   info.className = 'person-info';
 
+  const nameRow = document.createElement('div');
+  nameRow.className = 'person-name-row';
+
   const name = document.createElement('p');
   name.className = 'person-name';
   name.textContent = person.fullName;
+  nameRow.appendChild(name);
+  if (person.status) {
+    nameRow.appendChild(createPresenceBadge(person.status, { inline: true }));
+  }
 
   const handle = document.createElement('p');
   handle.className = 'person-handle';
   handle.textContent = `@${person.username}`;
 
-  info.append(name, handle);
+  info.append(nameRow, handle);
 
   const actions = document.createElement('div');
   actions.className = 'person-actions';
@@ -1323,9 +1483,14 @@ function renderOverview() {
     btn.className = `friend-item${state.activeFriendId === friend.id ? ' is-selected' : ''}`;
     btn.addEventListener('click', () => openChatWithFriend(friend));
 
+    const avatarWrap = document.createElement('div');
+    avatarWrap.className = 'avatar-wrap';
+
     const avatar = document.createElement('div');
     avatar.className = 'avatar-circle';
     avatar.textContent = getInitials(friend.firstName, friend.lastName);
+
+    avatarWrap.append(avatar, createPresenceBadge(friend.status));
 
     const meta = document.createElement('div');
     meta.className = 'friend-meta';
@@ -1363,7 +1528,7 @@ function renderOverview() {
     preview.appendChild(previewText);
 
     meta.append(top, preview);
-    btn.append(avatar, meta);
+    btn.append(avatarWrap, meta);
     elements.friendsList.appendChild(btn);
   }
 
@@ -1437,6 +1602,7 @@ async function loadOverview() {
     state.overview = data;
     renderOverview();
     if (state.activeFriendId) {
+      syncActivePeerPresenceUi(state.activeFriend?.status);
       syncChatTypingUi();
     }
 
@@ -2042,6 +2208,10 @@ async function loadMessages(friendId, { incremental = false, beforeId = null } =
   }
 
   state.activePeerTyping = Boolean(data.peerTyping);
+  if (data.peerStatus && state.activeFriend) {
+    state.activeFriend = { ...state.activeFriend, status: data.peerStatus };
+  }
+  syncActivePeerPresenceUi(data.peerStatus || state.activeFriend?.status);
   syncChatTypingUi();
 
   const messages = data.messages || [];
@@ -2161,7 +2331,7 @@ function openChatWithFriend(friend) {
   elements.chatPeerAvatar.classList.remove('is-group');
   elements.chatPeerAvatar.textContent = getInitials(friend.firstName, friend.lastName);
   elements.chatPeerName.textContent = friend.fullName;
-  elements.chatStatusPill.textContent = 'CONNECTED';
+  syncActivePeerPresenceUi(friend.status || overviewItem?.friend?.status || 'OFFLINE');
   elements.groupInfoBtn.hidden = true;
   elements.chatRestrictionBanner.hidden = true;
   elements.bannerAllowMessagingBtn.hidden = true;
@@ -2363,6 +2533,9 @@ function syncActiveGroupHeaderAndComposer() {
 
   elements.chatPeerAvatar.classList.add('is-group');
   elements.chatPeerAvatar.textContent = getGroupInitials(group.name);
+  if (elements.chatPeerPresence) {
+    elements.chatPeerPresence.hidden = true;
+  }
   elements.chatPeerName.textContent = group.name;
   elements.chatStatusPill.textContent = group.messagingAllowed ? 'EVERYONE' : 'ADMINS ONLY';
   elements.groupInfoBtn.hidden = false;
@@ -3052,6 +3225,7 @@ async function handleSendMessage(event) {
   if (!content) return;
   const replyToMessageId = state.replyTarget?.id || null;
   const payload = replyToMessageId ? { content, replyToMessageId } : { content };
+  recordUserActivity();
 
   if (state.activeGroupId) {
     const groupId = state.activeGroupId;
@@ -3307,16 +3481,39 @@ async function init() {
   elements.chatInput.addEventListener('input', handleChatComposerInput);
   elements.chatComposeForm.addEventListener('submit', handleSendMessage);
 
-  document.addEventListener('pointerdown', unlockNotificationAudio, { passive: true });
-  document.addEventListener('keydown', unlockNotificationAudio, { passive: true });
+  document.addEventListener('pointerdown', () => {
+    unlockNotificationAudio();
+    recordUserActivity();
+  }, { passive: true });
+  document.addEventListener('keydown', () => {
+    unlockNotificationAudio();
+    recordUserActivity();
+  }, { passive: true });
+  document.addEventListener(
+    'mousemove',
+    () => {
+      const now = Date.now();
+      if (now - state.lastMouseActivityAt >= 3000) {
+        state.lastMouseActivityAt = now;
+        recordUserActivity();
+      }
+    },
+    { passive: true }
+  );
+  window.addEventListener('focus', () => recordUserActivity({ forceSend: true }));
   configureAmbientAudioSession();
 
-  window.addEventListener('pagehide', () => stopActiveTyping({ keepalive: true }));
+  window.addEventListener('pagehide', () => {
+    stopActiveTyping({ keepalive: true });
+    setOwnPresenceAway({ keepalive: true });
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       stopActiveTyping({ keepalive: true });
+      setOwnPresenceAway({ keepalive: true });
     } else if (document.visibilityState === 'visible' && state.user?.username) {
+      recordUserActivity({ forceSend: true });
       loadOverview();
       loadGroups();
       if (state.activeGroupId) {

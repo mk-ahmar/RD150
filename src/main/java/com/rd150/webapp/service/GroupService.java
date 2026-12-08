@@ -17,6 +17,7 @@ import com.rd150.webapp.model.ChatRequestStatus;
 import com.rd150.webapp.model.GroupMember;
 import com.rd150.webapp.model.GroupMemberRole;
 import com.rd150.webapp.model.GroupMessage;
+import com.rd150.webapp.model.PresenceStatus;
 import com.rd150.webapp.model.UserAccount;
 import com.rd150.webapp.repository.ChatGroupRepository;
 import com.rd150.webapp.repository.ChatRequestRepository;
@@ -50,16 +51,19 @@ public class GroupService {
     private final ChatRequestRepository chatRequestRepository;
     private final UserAccountRepository userRepository;
     private final TypingStatusService typingStatusService;
+    private final PresenceService presenceService;
 
     public GroupService(ChatGroupRepository chatGroupRepository, GroupMemberRepository groupMemberRepository,
         GroupMessageRepository groupMessageRepository, ChatRequestRepository chatRequestRepository,
-        UserAccountRepository userRepository, TypingStatusService typingStatusService) {
+        UserAccountRepository userRepository, TypingStatusService typingStatusService,
+        PresenceService presenceService) {
         this.chatGroupRepository = chatGroupRepository;
         this.groupMemberRepository = groupMemberRepository;
         this.groupMessageRepository = groupMessageRepository;
         this.chatRequestRepository = chatRequestRepository;
         this.userRepository = userRepository;
         this.typingStatusService = typingStatusService;
+        this.presenceService = presenceService;
     }
 
     @Transactional(readOnly = true)
@@ -263,6 +267,7 @@ public class GroupService {
             new GroupMessage(group, currentUser, request.content(), replyTo, Instant.now())
         );
         typingStatusService.clearGroupTyping(group.getId(), currentUser.getId());
+        presenceService.markOnline(currentUser.getId());
         return GroupMessageResponse.from(saved, actorMember.getRole().name());
     }
 
@@ -277,6 +282,9 @@ public class GroupService {
             );
         }
         typingStatusService.setGroupTyping(group.getId(), currentUser, typing);
+        if (typing) {
+            presenceService.markOnline(currentUser.getId());
+        }
     }
 
     private GroupMessage resolveReplyTarget(ChatGroup group, Long replyToMessageId) {
@@ -345,12 +353,19 @@ public class GroupService {
 
     private GroupDetailResponse toGroupDetail(ChatGroup group, GroupMember actorMember, List<GroupMember> members) {
         Long creatorId = group.getCreatedBy().getId();
+        Map<Long, PresenceStatus> statuses = presenceService.resolveStatuses(
+            members.stream().map(m -> m.getUser().getId()).toList()
+        );
         List<GroupMemberResponse> memberResponses = members.stream()
             .sorted(Comparator.comparing((GroupMember m) -> !m.getUser().getId().equals(creatorId))
                 .thenComparing(m -> !m.isAdmin())
                 .thenComparing(GroupMember::getJoinedAt)
                 .thenComparing(GroupMember::getId))
-            .map(member -> GroupMemberResponse.from(member, creatorId)).toList();
+            .map(member -> GroupMemberResponse.from(
+                member,
+                creatorId,
+                statuses.getOrDefault(member.getUser().getId(), PresenceStatus.OFFLINE)
+            )).toList();
         return new GroupDetailResponse(
             group.getId(), group.getName(), creatorId, group.isMessagingAllowed(), actorMember.getRole().name(),
             memberResponses.size(), group.getCreatedAt(), memberResponses

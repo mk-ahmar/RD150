@@ -172,6 +172,10 @@ class GroupIntegrationTests {
             .andExpect(jsonPath("$.groups.length()").value(1))
             .andExpect(jsonPath("$.groups[0].myRole").value("MEMBER"));
 
+        mockMvc.perform(get("/api/groups/" + groupId).cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.group.members[0].status").value("ONLINE"));
+
         // Non-member Charlie cannot view group or messages
         mockMvc.perform(get("/api/groups/" + groupId).cookie(charlie.cookie()))
             .andExpect(status().isForbidden());

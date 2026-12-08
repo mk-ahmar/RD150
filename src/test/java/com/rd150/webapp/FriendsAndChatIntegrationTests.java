@@ -376,7 +376,45 @@ class FriendsAndChatIntegrationTests {
 
         mockMvc.perform(get("/api/chats/" + alice.id() + "/messages").cookie(bob.cookie()))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.peerTyping").value(false));
+            .andExpect(jsonPath("$.peerTyping").value(false))
+            .andExpect(jsonPath("$.peerStatus").value("ONLINE"));
+
+        // Presence states: Bob active -> ONLINE, Bob away -> AWAY, Bob logged out -> OFFLINE
+        mockMvc.perform(get("/api/chats/" + bob.id() + "/messages").cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.peerStatus").value("ONLINE"));
+
+        mockMvc.perform(post("/api/users/presence")
+                .cookie(bob.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"active\": false}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("AWAY"));
+
+        mockMvc.perform(get("/api/chats/" + bob.id() + "/messages").cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.peerStatus").value("AWAY"));
+
+        mockMvc.perform(get("/api/friends/requests").cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.friends[?(@.friend.username == 'bob_two')].friend.status")
+                .value(org.hamcrest.Matchers.hasItem("AWAY")));
+
+        mockMvc.perform(get("/api/users/search").param("q", "bob").cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.users[0].status").value("AWAY"));
+
+        mockMvc.perform(post("/api/auth/logout").cookie(bob.cookie()))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/chats/" + bob.id() + "/messages").cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.peerStatus").value("OFFLINE"));
+
+        mockMvc.perform(get("/api/friends/requests").cookie(alice.cookie()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.friends[?(@.friend.username == 'bob_two')].friend.status")
+                .value(org.hamcrest.Matchers.hasItem("OFFLINE")));
     }
 
     @Test

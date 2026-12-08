@@ -7,6 +7,7 @@ public record UserSearchResult(
     String lastName,
     String fullName,
     String relationshipStatus,
-    Long requestId
+    Long requestId,
+    String status
 ) {
 }

@@ -39,6 +39,7 @@ public class AuthService {
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthProperties authProperties;
+    private final PresenceService presenceService;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public AuthService(
@@ -46,13 +47,15 @@ public class AuthService {
         UserSessionRepository sessionRepository,
         PasswordResetTokenRepository passwordResetTokenRepository,
         PasswordEncoder passwordEncoder,
-        AuthProperties authProperties
+        AuthProperties authProperties,
+        PresenceService presenceService
     ) {
         this.userRepository = userRepository;
         this.sessionRepository = sessionRepository;
         this.passwordResetTokenRepository = passwordResetTokenRepository;
         this.passwordEncoder = passwordEncoder;
         this.authProperties = authProperties;
+        this.presenceService = presenceService;
     }
 
     public record AuthSessionResult(UserResponse user, String rawToken, Duration ttl) {
@@ -149,7 +152,16 @@ public class AuthService {
         if (rawToken == null || rawToken.isBlank()) {
             return;
         }
-        sessionRepository.deleteById(hashToken(rawToken));
+        String tokenHash = hashToken(rawToken);
+        Optional<UserSession> existing = sessionRepository.findById(tokenHash);
+        existing.ifPresent(session -> {
+            Long userId = session.getUser().getId();
+            sessionRepository.deleteById(tokenHash);
+            sessionRepository.flush();
+            if (sessionRepository.findActiveUserIds(java.util.List.of(userId), Instant.now()).isEmpty()) {
+                presenceService.markAway(userId);
+            }
+        });
     }
 
     /**
@@ -212,6 +224,7 @@ public class AuthService {
 
         passwordResetTokenRepository.deleteByUserId(user.getId());
         sessionRepository.deleteByUserId(user.getId());
+        presenceService.markAway(user.getId());
     }
 
     /**
@@ -242,6 +255,7 @@ public class AuthService {
             );
         } else {
             sessionRepository.deleteByUserId(currentUser.getId());
+            presenceService.markAway(currentUser.getId());
         }
     }
 
@@ -253,6 +267,9 @@ public class AuthService {
         Duration ttl = authProperties.getSessionTtl();
         Instant expiresAt = now.plus(ttl);
         sessionRepository.save(new UserSession(hashToken(rawToken), user, now, expiresAt));
+        if (expiresAt.isAfter(now)) {
+            presenceService.markOnline(user.getId());
+        }
 
         return new AuthSessionResult(UserResponse.from(user), rawToken, ttl);
     }

@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320" fill="none">
+  <g opacity="0.42">
   <!-- Row 1: y ~ 24-36 -->
   <!-- 1. Nested Hexagon (28, 30) -->
   <g transform="translate(28 30) rotate(-14)">
@@ -173,4 +174,5 @@
   <polygon points="186,289 191,296 182,296" stroke="#d6d6d6" stroke-width="1.1" stroke-linejoin="round" />
   <polygon points="258,245 262,250 258,255 254,250" stroke="#d4d4d4" stroke-width="1" />
   <polygon points="16,105 20,112 12,112" fill="#ebebeb" stroke="#d6d6d6" stroke-width="1" stroke-linejoin="round" />
+  </g>
 </svg>

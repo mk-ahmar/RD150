@@ -1,14 +1,17 @@
 package com.rd150.webapp.controller;
 
 import com.rd150.webapp.dto.ChangePasswordRequest;
+import com.rd150.webapp.dto.PresenceRequest;
 import com.rd150.webapp.dto.SetUsernameRequest;
 import com.rd150.webapp.dto.UpdateProfileRequest;
 import com.rd150.webapp.dto.UserResponse;
 import com.rd150.webapp.dto.UserSearchResult;
+import com.rd150.webapp.model.PresenceStatus;
 import com.rd150.webapp.model.UserAccount;
 import com.rd150.webapp.service.AuthService;
 import com.rd150.webapp.service.CurrentUserResolver;
 import com.rd150.webapp.service.FriendService;
+import com.rd150.webapp.service.PresenceService;
 import com.rd150.webapp.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -32,17 +35,20 @@ public class UserController {
     private final UserService userService;
     private final FriendService friendService;
     private final AuthService authService;
+    private final PresenceService presenceService;
 
     public UserController(
         CurrentUserResolver currentUserResolver,
         UserService userService,
         FriendService friendService,
-        AuthService authService
+        AuthService authService,
+        PresenceService presenceService
     ) {
         this.currentUserResolver = currentUserResolver;
         this.userService = userService;
         this.friendService = friendService;
         this.authService = authService;
+        this.presenceService = presenceService;
     }
 
     @PostMapping("/username")
@@ -96,5 +102,24 @@ public class UserController {
             .ok()
             .header(HttpHeaders.CACHE_CONTROL, "no-store")
             .body(Map.of("users", results));
+    }
+
+    @PostMapping("/presence")
+    public ResponseEntity<Map<String, Object>> updatePresence(
+        @Valid @RequestBody PresenceRequest request,
+        HttpServletRequest servletRequest
+    ) {
+        UserAccount currentUser = currentUserResolver.requireAuthenticated(servletRequest);
+        boolean active = Boolean.TRUE.equals(request.active());
+        if (active) {
+            presenceService.markOnline(currentUser.getId());
+        } else {
+            presenceService.markAway(currentUser.getId());
+        }
+        PresenceStatus status = active ? PresenceStatus.ONLINE : PresenceStatus.AWAY;
+        return ResponseEntity
+            .ok()
+            .header(HttpHeaders.CACHE_CONTROL, "no-store")
+            .body(Map.of("status", status.name()));
     }
 }

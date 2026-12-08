@@ -7,6 +7,7 @@ public record ChatMessagesPageResponse(
     Long deliveredUpToId,
     Long readUpToId,
     boolean hasMoreOlder,
-    boolean peerTyping
+    boolean peerTyping,
+    String peerStatus
 ) {
 }

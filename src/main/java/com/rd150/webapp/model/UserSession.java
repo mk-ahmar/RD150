@@ -13,7 +13,10 @@ import java.time.Instant;
 @Entity
 @Table(
     name = "sessions",
-    indexes = @Index(name = "idx_sessions_expires_at", columnList = "expires_at")
+    indexes = {
+        @Index(name = "idx_sessions_expires_at", columnList = "expires_at"),
+        @Index(name = "idx_sessions_user_expires", columnList = "user_id, expires_at")
+    }
 )
 public class UserSession {
 

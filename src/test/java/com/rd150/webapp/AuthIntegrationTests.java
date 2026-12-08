@@ -47,6 +47,8 @@ class AuthIntegrationTests {
         assertThat(stylesCss).contains("--btn-bg: #b1c8de;");
         assertThat(stylesCss).contains("--danger-bg: #eba7a2;");
         assertThat(stylesCss).contains("--danger-ink: #ed1607;");
+        assertThat(stylesCss).contains("--status-online: #16a34a;");
+        assertThat(stylesCss).contains("--status-away: #eab308;");
 
         for (String relPath : files) {
             String content = Files.readString(Path.of(relPath));
@@ -57,10 +59,12 @@ class AuthIntegrationTests {
                 if (("0ea5e9".equals(hex)
                         || "b1c8de".equals(hex)
                         || "eba7a2".equals(hex)
-                        || "ed1607".equals(hex))
+                        || "ed1607".equals(hex)
+                        || "16a34a".equals(hex)
+                        || "eab308".equals(hex))
                     && "src/main/resources/static/styles.css".equals(relPath)) {
                     // Explicit sky-blue read receipt (#0ea5e9), button color (#b1c8de),
-                    // and password save button (#eba7a2 background, #ed1607 text).
+                    // password save button (#eba7a2/#ed1607), and MS Teams status colors (#16a34a/#eab308).
                     continue;
                 }
                 if (hex.length() == 3) {
@@ -117,7 +121,8 @@ class AuthIntegrationTests {
             .andExpect(status().isOk())
             .andReturn();
         assertThat(doodlesResult.getResponse().getContentAsString())
-            .contains("<polygon");
+            .contains("<polygon")
+            .contains("opacity=");
 
         MvcResult appJsResult = mockMvc.perform(get("/app.js"))
             .andExpect(status().isOk())
@@ -131,7 +136,8 @@ class AuthIntegrationTests {
             .contains("configureAmbientAudioSession")
             .contains("handleChatComposerInput")
             .contains("friendChatCache")
-            .contains("AbortController");
+            .contains("AbortController")
+            .contains("/api/users/presence");
     }
 
     @Test
