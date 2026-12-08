@@ -60,6 +60,7 @@ public class SecurityConfig {
                     "/styles.css",
                     "/app.js",
                     "/favicon.svg",
+                    "/chat-doodles.svg",
                     "/error",
                     "/api/health",
                     "/api/auth/**",

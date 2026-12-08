@@ -39,7 +39,8 @@ class AuthIntegrationTests {
         List<String> files = List.of(
             "src/main/resources/static/styles.css",
             "src/main/resources/static/index.html",
-            "src/main/resources/static/favicon.svg"
+            "src/main/resources/static/favicon.svg",
+            "src/main/resources/static/chat-doodles.svg"
         );
 
         String stylesCss = Files.readString(Path.of("src/main/resources/static/styles.css"));
@@ -110,6 +111,12 @@ class AuthIntegrationTests {
 
         mockMvc.perform(get("/styles.css"))
             .andExpect(status().isOk());
+
+        MvcResult doodlesResult = mockMvc.perform(get("/chat-doodles.svg"))
+            .andExpect(status().isOk())
+            .andReturn();
+        assertThat(doodlesResult.getResponse().getContentAsString())
+            .contains("<polygon");
 
         MvcResult appJsResult = mockMvc.perform(get("/app.js"))
             .andExpect(status().isOk())
