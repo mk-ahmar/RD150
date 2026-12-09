@@ -105,9 +105,11 @@ body {
 }
 
 .brand-mark {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 .brand-name {
@@ -1410,7 +1412,7 @@ a:focus-visible {
   background-color: var(--bg-canvas);
   background-image: url("/chat-doodles.svg");
   background-repeat: repeat;
-  background-size: 320px 320px;
+  background-size: 360px 360px;
 }
 
 .empty-icon-box {
@@ -1543,7 +1545,7 @@ a:focus-visible {
   background-color: var(--bg-canvas);
   background-image: url("/chat-doodles.svg");
   background-repeat: repeat;
-  background-size: 320px 320px;
+  background-size: 360px 360px;
 }
 
 .chat-day-empty {

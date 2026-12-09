@@ -14,8 +14,8 @@
     <groupId>com.rd150</groupId>
     <artifactId>mono-webapp</artifactId>
     <version>0.1.0-SNAPSHOT</version>
-    <name>mono-webapp</name>
-    <description>Minimalist monochrome web app landing page with Spring Boot account creation and direct login</description>
+    <name>TON618</name>
+    <description>TON618 cosmic monochrome web app with Spring Boot account management and real-time chat</description>
 
     <properties>
         <java.version>25</java.version>

@@ -108,14 +108,24 @@ class AuthIntegrationTests {
             .andReturn();
 
         assertThat(indexResult.getResponse().getContentAsString()).contains("Create your account");
+        assertThat(indexResult.getResponse().getContentAsString()).contains("TON618");
+        assertThat(indexResult.getResponse().getContentAsString()).contains("shape-rendering=\"crispEdges\"");
         assertThat(indexResult.getResponse().getContentAsString()).contains("MD KASHF AHMAR");
         assertThat(indexResult.getResponse().getContentAsString()).contains("chat-typing-bar");
+        assertThat(indexResult.getResponse().getContentAsString()).doesNotContain("MONO —");
         assertThat(indexResult.getResponse().getContentAsString()).doesNotContain("sound-toggle-btn");
         assertThat(indexResult.getResponse().getContentAsString())
             .doesNotContain("Monochrome Minimalist Interface");
 
         mockMvc.perform(get("/styles.css"))
             .andExpect(status().isOk());
+
+        MvcResult faviconResult = mockMvc.perform(get("/favicon.svg"))
+            .andExpect(status().isOk())
+            .andReturn();
+        assertThat(faviconResult.getResponse().getContentAsString())
+            .contains("shape-rendering=\"crispEdges\"")
+            .contains("#000000");
 
         MvcResult doodlesResult = mockMvc.perform(get("/chat-doodles.svg"))
             .andExpect(status().isOk())
